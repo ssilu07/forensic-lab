@@ -1,0 +1,101 @@
+name: Build & Deploy to Google Play Store
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Google Play release track'
+        required: true
+        default: 'internal'
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      status:
+        description: 'Release status (use draft if app is not yet published)'
+        required: true
+        default: 'completed'
+        type: choice
+        options:
+          - completed
+          - draft
+          - inProgress
+          - halted
+      version_code_offset:
+        description: 'Optional offset added to github.run_number for versionCode'
+        required: false
+        default: '0'
+        type: string
+
+jobs:
+  build-and-deploy:
+    name: Build AAB & Upload to Play Store
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Compute Android Version Code
+        id: version
+        run: |
+          OFFSET="${{ github.event.inputs.version_code_offset || '0' }}"
+          VERSION_CODE=$(( ${{ github.run_number }} + OFFSET ))
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Using Android versionCode: $VERSION_CODE"
+
+      - name: Decode Android Keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > forensiclab-release.jks
+
+      - name: Build Android App Bundle (.aab)
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          androidAppBundle: true
+          androidExportType: androidPackage
+          androidVersionCode: ${{ steps.version.outputs.code }}
+          androidKeystoreName: forensiclab-release.jks
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEYALIAS_PASS }}
+          buildName: ForensicLab
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f forensiclab-release.jks
+
+      - name: Upload AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForensicLab-AAB-v${{ steps.version.outputs.code }}
+          path: build/Android/*.aab
+          retention-days: 30
+
+      - name: Upload to Google Play Store
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.royals.forensiclab
+          releaseFiles: build/Android/*.aab
+          track: ${{ github.event.inputs.track || 'internal' }}
+          status: ${{ github.event.inputs.status || 'completed' }}
