@@ -73,8 +73,7 @@ jobs:
           unityVersion: 6000.6.8f1
           customImage: unityci/editor:ubuntu-6000.6.8f1-android-4
           targetPlatform: Android
-          androidAppBundle: true
-          androidExportType: androidPackage
+          androidExportType: androidAppBundle
           androidVersionCode: ${{ steps.version.outputs.code }}
           androidKeystoreName: forensiclab-release.jks
           androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
