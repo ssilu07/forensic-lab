@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <title>ForensicLab // 3D Crime Scene &amp; Lab Suite</title>
+    <link rel="shortcut icon" href="TemplateData/favicon.ico">
+    <link rel="stylesheet" href="TemplateData/style.css">
+  </head>
+  <body>
+    <div id="unity-container" class="unity-desktop">
+      <div id="unity-fullscreen-container">
+        <canvas id="unity-canvas" tabindex="-1"></canvas>
+
+        <div id="unity-loading-container">
+          <div class="noir-grid"></div>
+          <div class="noir-scanline"></div>
+          <div class="loading-card">
+            <div class="emblem-wrap">
+              <div class="emblem-ring"></div>
+              <div class="emblem-core">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#00f0ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="M21 21l-4.35-4.35"></path>
+                  <path d="M11 8v6"></path>
+                  <path d="M8 11h6"></path>
+                </svg>
+              </div>
+            </div>
+            <div class="brand-title">FORENSIC<span>LAB</span></div>
+            <div class="brand-subtitle">3D CRIME SCENE &amp; LAB SUITE</div>
+
+            <div class="progress-meta">
+              <span id="unity-loading-status">INITIALIZING 3D SCENE...</span>
+              <span id="unity-loading-percent">0%</span>
+            </div>
+            <div id="unity-progress-bar-empty">
+              <div id="unity-progress-bar-full"></div>
+            </div>
+            <div class="loading-hint" id="unity-loading-hint">
+              Desktop: WASD + Right-Drag Look &bull; Mobile: Dual Virtual Joysticks
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="unity-warning"></div>
+
+      <div id="unity-hud-controls">
+        <span class="hud-badge">FORENSICLAB 3D</span>
+        <button id="unity-fullscreen-button" type="button" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+          <svg id="fullscreen-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const container = document.querySelector("#unity-container");
+        const canvas = document.querySelector("#unity-canvas");
+        const fullscreenContainer = document.querySelector("#unity-fullscreen-container");
+        const loadingContainer = document.querySelector("#unity-loading-container");
+        const progressBarFull = document.querySelector("#unity-progress-bar-full");
+        const loadingPercent = document.querySelector("#unity-loading-percent");
+        const loadingStatus = document.querySelector("#unity-loading-status");
+        const fullscreenBtn = document.querySelector("#unity-fullscreen-button");
+
+        function unityShowBanner(msg, type) {
+          const warningBanner = document.querySelector("#unity-warning");
+          function updateBannerVisibility() {
+            warningBanner.style.display = warningBanner.children.length ? "block" : "none";
+          }
+          const div = document.createElement("div");
+          div.className = "unity-banner-item " + (type === "error" ? "unity-banner-error" : "unity-banner-warning");
+          div.textContent = msg;
+          warningBanner.appendChild(div);
+          if (type !== "error") {
+            setTimeout(function () {
+              if (div.parentNode === warningBanner) {
+                warningBanner.removeChild(div);
+                updateBannerVisibility();
+              }
+            }, 5000);
+          }
+          updateBannerVisibility();
+        }
+
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        if (isMobile) {
+          container.className = "unity-mobile";
+          canvas.className = "unity-mobile";
+        }
+
+        const buildUrl = "Build";
+        const loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
+        const config = {
+          arguments: [],
+          dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+          frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+          codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+          streamingAssetsUrl: "StreamingAssets",
+          fullscreenElementID: "unity-fullscreen-container",
+          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+          productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+          showBanner: unityShowBanner
+        };
+
+        let activeUnityInstance = null;
+
+        fullscreenBtn.addEventListener("click", function () {
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(function () {});
+          } else if (activeUnityInstance) {
+            activeUnityInstance.SetFullscreen(1);
+          } else if (fullscreenContainer.requestFullscreen) {
+            fullscreenContainer.requestFullscreen().catch(function () {});
+          }
+        });
+
+        const script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = function () {
+          createUnityInstance(canvas, config, function (progress) {
+            const pct = Math.min(100, Math.round(progress * 100));
+            progressBarFull.style.width = pct + "%";
+            loadingPercent.textContent = pct + "%";
+            if (progress < 0.35) {
+              loadingStatus.textContent = "INITIALIZING 3D CRIME SCENE...";
+            } else if (progress < 0.75) {
+              loadingStatus.textContent = "LOADING UV & LUMINOL SHADERS...";
+            } else if (progress < 1) {
+              loadingStatus.textContent = "CALIBRATING LAB INSTRUMENTS...";
+            } else {
+              loadingStatus.textContent = "CASE DOSSIER READY";
+            }
+          }).then(function (unityInstance) {
+            activeUnityInstance = unityInstance;
+            loadingContainer.classList.add("is-hidden");
+          }).catch(function (message) {
+            loadingStatus.textContent = "LOAD ERROR";
+            unityShowBanner(String(message), "error");
+          });
+        };
+        script.onerror = function () {
+          loadingStatus.textContent = "LOADER MISSING";
+          unityShowBanner("Failed to load " + loaderUrl, "error");
+        };
+        document.body.appendChild(script);
+      })();
+    </script>
+  </body>
+</html>

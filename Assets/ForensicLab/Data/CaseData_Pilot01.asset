@@ -1,0 +1,225 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 617713bd1ec7ad24690e46757ff8a7a5, type: 3}
+  m_Name: CaseData_Pilot01
+  m_EditorClassIdentifier: Assembly-CSharp::ForensicLab.Core.CaseDataSO
+  caseId: CASE-01
+  caseNumber: 1
+  caseTitle: The Midnight Lab Sabotage
+  caseTagline: "FREE PILOT \u2022 Cu2+ Emerald Flame \u2022 AB- Serology \u2022 DNA Gel \u2022 Newton's Cooling"
+  isUnlockedByDefault: 1
+  briefing: Prof. Arthur Sterling was found unconscious inside Locked Chemistry Lab 4B at 11:30 PM. A priceless catalyst formula vial is missing. Use UV/Luminol forensics, ballistics, and all 6 STEM lab stations to break alibis and identify the culprit.
+  evidenceItems:
+  - evidenceId: ev_luminol_blood
+    title: Luminol Trail & Blood Drop
+    locationName: Lab 4B (Main Scene)
+    locationKey: lab4b
+    writtenContent: '[UV CHEMILUMINESCENCE TRAIL]
+
+      Dragged boot prints + arterial droplets leading from Fume Hood toward Emergency Exit.'
+    description: Latent blood trail leading from the shattered fume hood toward the exit. Invisible under normal light.
+    category: 0
+    targetStation: 4
+    requiresLuminolAndUV: 1
+    isCollected: 0
+    isAnalyzed: 0
+    labResultSummary: 'Serology: Agglutinated in Anti-A & Anti-B, smooth in Anti-Rh -> Blood Type AB-.'
+    linkedSuspectId: 
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_ransom_note
+    title: Warning Note (Black Ink)
+    locationName: Lab 4B (Main Scene)
+    locationKey: lab4b
+    writtenContent: "\"PROF. STERLING \u2014 STOP THE CATALYST TRIALS TONIGHT OR THE FORMULA DISAPPEARS. YOU WERE WARNED.\""
+    description: 'A handwritten note left beside the broken catalyst rack: ''STOP THE TRIALS.'''
+    category: 1
+    targetStation: 1
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 0
+    labResultSummary: 'Chromatography Rf: [0.82, 0.56, 0.34, 0.14] matches Liam Chen''s fountain pen.'
+    linkedSuspectId: 
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_copper_powder
+    title: Mystery White-Green Powder
+    locationName: Lab 4B (Main Scene)
+    locationKey: lab4b
+    writtenContent: 'SAMPLE TAG #B-04: Pale turquoise-white granules scraped from shattered Fume Hood threshold.'
+    description: Crystalline residue scraped from boot prints near the smashed catalyst cabinet.
+    category: 2
+    targetStation: 2
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 0
+    labResultSummary: 'Flame Test: Emerald Green (Cu2+) + Acid Fizz (Carbonate) -> Copper(II) Carbonate.'
+    linkedSuspectId: 
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_dna_swab
+    title: DNA Swab from Vial Rack
+    locationName: Lab 4B (Main Scene)
+    locationKey: lab4b
+    writtenContent: 'CRYO VIALS [S1-S4]: Epithelial cells swabbed from the broken catalyst vault keypad.'
+    description: Epithelial cells swabbed from the shattered catalyst lock mechanism.
+    category: 3
+    targetStation: 3
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 0
+    labResultSummary: 'Gel Electrophoresis: 4-band profile [920, 610, 380, 190 bp] matches Marcus Cole.'
+    linkedSuspectId: 
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_spatter_cooling
+    title: Elliptical Blood Spatter & Thermometry
+    locationName: Cold Storage Vault
+    locationKey: vault
+    writtenContent: 'DIGITAL LOG: Ambient = 20.0 C | Victim Core = 31.2 C | Discovery = 11:30 PM | Drop: 11.5mm x 23.0mm.'
+    description: Elliptical blood drop on floor (11.5mm x 23.0mm) & victim core temp 31.2 C in 20.0 C room.
+    category: 5
+    targetStation: 5
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 0
+    labResultSummary: Impact Angle = 30.0 deg; Time since incident = 3.50 hrs (~8:00 PM), breaking Elena's 9:00 PM claim.
+    linkedSuspectId: 
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_fingerprint_beaker
+    title: Latent Print on Glass Beaker
+    locationName: Cold Storage Vault
+    locationKey: vault
+    writtenContent: 'BOROSILICATE 250mL: Contains traces of stolen catalyst solvent. Clear latent thumbprint on side wall.'
+    description: Smudged latent fingerprint on the displaced borosilicate beaker.
+    category: 6
+    targetStation: 6
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 0
+    labResultSummary: 'AFIS 3-Minutiae Match: Bifurcation, Ridge Ending & Loop match Marcus Cole.'
+    linkedSuspectId: 
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_dock_logbook
+    title: Torn Security Access Log
+    locationName: Loading Dock & Locker
+    locationKey: dock
+    writtenContent: "SECURITY TERMINAL: \"20:02 \u2014 Badge #409 (M. COLE) OVERRIDE -> LAB 4B SERVICE DOOR.\""
+    description: Torn security logbook contradicting Marcus Cole's ground-floor alibi.
+    category: 1
+    targetStation: 1
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 1
+    labResultSummary: Logbook proves Marcus Cole entered Lab 4B at 8:02 PM.
+    linkedSuspectId: suspect_marcus
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  - evidenceId: ev_dock_boots
+    title: Muddy Safety Boots (Locker #7)
+    locationName: Loading Dock & Locker
+    locationKey: dock
+    writtenContent: 'LOCKER #7 (MARCUS COLE): Heavy rubber tread coated with pale green Copper(II) Carbonate dust.'
+    description: Safety boots matching the Fume Hood powder residue and 1.84m ballistics height.
+    category: 2
+    targetStation: 2
+    requiresLuminolAndUV: 0
+    isCollected: 0
+    isAnalyzed: 1
+    labResultSummary: Safety boots carry Copper(II) residue matching Lab 4B.
+    linkedSuspectId: suspect_marcus
+    markerColor: {r: 1, g: 0.85, b: 0.1, a: 1}
+  suspects:
+  - suspectId: suspect_elena
+    fullName: Dr. Elena Vance
+    role: Senior Biochemist
+    alibiStatement: I left the lab at 9:00 PM sharp while Prof. Sterling was still alive and working.
+    alibiTime: 9:00 PM
+    bloodType: 1
+    traceIon: 0
+    penRfValues:
+    - 0.7
+    - 0.45
+    - 0.25
+    - 0.1
+    dnaFragmentSizesBp: e8030000d0020000b8010000d2000000i
+    fingerprintMinutiae:
+    - {x: 0.22, y: 0.71}
+    - {x: 0.58, y: 0.41}
+    - {x: 0.79, y: 0.25}
+    isCulprit: 0
+    alibiBroken: 0
+    alibiBrokenExplanation: Newton's Law of Cooling places the incident at ~8:00 PM, proving Elena lied about seeing him alive at 9:00 PM (she hid a failed assay, not the theft).
+  - suspectId: suspect_marcus
+    fullName: Marcus Cole
+    role: Lab Safety Contractor
+    alibiStatement: I never entered Lab 4B tonight. I was on the ground floor loading dock all evening.
+    alibiTime: All Evening
+    bloodType: 6
+    traceIon: 1
+    penRfValues:
+    - 0.65
+    - 0.5
+    - 0.3
+    - 0.12
+    dnaFragmentSizesBp: 98030000620200007c010000be000000i
+    fingerprintMinutiae:
+    - {x: 0.3, y: 0.72}
+    - {x: 0.55, y: 0.48}
+    - {x: 0.74, y: 0.28}
+    isCulprit: 1
+    alibiBroken: 0
+    alibiBrokenExplanation: Copper(II) residue on his boots, AB- blood at the scene, DNA bands [920, 610, 380, 190], and AFIS fingerprint prove Marcus broke into Lab 4B and stole the vial.
+  - suspectId: suspect_liam
+    fullName: Liam Chen
+    role: PhD Research Fellow
+    alibiStatement: That warning note isn't mine! I only use standard blue lab markers.
+    alibiTime: 8:30 PM
+    bloodType: 3
+    traceIon: 2
+    penRfValues:
+    - 0.82
+    - 0.56
+    - 0.34
+    - 0.14
+    dnaFragmentSizesBp: 52030000080200003601000096000000i
+    fingerprintMinutiae:
+    - {x: 0.18, y: 0.6}
+    - {x: 0.49, y: 0.52}
+    - {x: 0.81, y: 0.34}
+    isCulprit: 0
+    alibiBroken: 0
+    alibiBrokenExplanation: Paper chromatography Rf [0.82, 0.56, 0.34, 0.14] proves Liam wrote the warning note earlier in the day, though he was not the thief.
+  chromatographyParams:
+    solventFrontCm: 10
+    crimeNoteRf:
+    - 0.82
+    - 0.56
+    - 0.34
+    - 0.14
+    matchingSuspectId: suspect_liam
+  toxicologyParams:
+    mysteryIon: 1
+    samplePh: 5.4
+    fizzesWithAcid: 1
+    matchingSuspectId: suspect_marcus
+  mathParams:
+    spatterWidthMm: 11.5
+    spatterLengthMm: 23
+    ambientTempC: 20
+    bodyCoreTempC: 31.2
+    coolingConstantK: 0.12
+    discoveryHour24: 23.5
+    affectedSuspectId: suspect_elena
+  sceneBloodType: 6
+  serologyMatchingSuspectId: suspect_marcus
+  dnaMatchingSuspectId: suspect_marcus
+  afisMatchingSuspectId: suspect_marcus
+  hasDualAngleBallistics: 0
+  primaryCulpritId: suspect_marcus
+  requiredLinksToSolve: 3
+  caseSolvedSummary: 'CASE SOLVED: Marcus Cole is proven guilty by Copper(II) Carbonate flame residue, AB- serology, DNA gel bands [920, 610, 380, 190 bp], and 3-minutiae AFIS fingerprint match. Dr. Elena Vance''s 9:00 PM alibi was broken via Newton''s Law of Cooling (~8:00 PM), and Liam Chen''s warning note was matched via Rf chromatography.'
