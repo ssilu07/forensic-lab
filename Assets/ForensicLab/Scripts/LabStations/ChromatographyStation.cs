@@ -64,6 +64,10 @@ namespace ForensicLab.LabStations
             AttachWorldLabels();
             Setup3DInteractions();
             UpdateVisualBands(0f);
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.OnCaseChanged += _ => ResetForNewCase();
+            }
             OnGuideStateChanged?.Invoke();
         }
 
@@ -516,6 +520,13 @@ namespace ForensicLab.LabStations
 
         public bool SubmitPenMatch(string suspectId)
         {
+            if (GameStateManager.Instance != null && !GameStateManager.Instance.IsReadyForLab("ev_ransom_note", out string notReady))
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnStationFeedback?.Invoke(notReady);
+                return false;
+            }
+
             if (!separationComplete)
             {
                 OnStationFeedback?.Invoke("Drag the filter strips into the beaker and wait for capillary separation first!");
@@ -537,6 +548,13 @@ namespace ForensicLab.LabStations
             gm?.RecordWrongGuessPenalty();
             OnStationFeedback?.Invoke("Rf profile mismatch! Compare the Cyan & Magenta band heights carefully.");
             return false;
+        }
+
+        private void ResetForNewCase()
+        {
+            LoadCaseProfiles();
+            SetRulerPositionCm(5.0f);
+            ResetStation();
         }
 
         public void ResetStation()

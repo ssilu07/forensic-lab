@@ -47,6 +47,13 @@ This copies the Base64 string directly to your clipboard—paste it into `ANDROI
 ---
 
 ## Option 2: Local One-Command Signed `.aab` Build
+Signing passwords are read from `keystore.properties` in the project root (gitignored, never commit it):
+```
+storePassword=...
+keyPassword=...
+```
+or from the `FORENSICLAB_KEYSTORE_PASS` and `FORENSICLAB_KEY_PASS` environment variables.
+
 Run this in PowerShell from the project root:
 ```powershell
 .\scripts\build-aab.ps1 -BumpVersion

@@ -18,9 +18,14 @@ namespace ForensicLab.LabStations
         public Transform lengthCaliperHandle;
         public Transform thermometerTransform;
 
+        // The calipers start wide open: no case is solved without measuring
+        public const float StartWidthMm = 6.0f;
+        public const float StartLengthMm = 32.0f;
+        public const float ToleranceMm = 1.0f;
+
         [Header("Blood Spatter Measurements (mm)")]
-        public float measuredWidthMm = 11.5f;
-        public float measuredLengthMm = 23.0f;
+        public float measuredWidthMm = StartWidthMm;
+        public float measuredLengthMm = StartLengthMm;
 
         [Header("Newton's Cooling Inputs")]
         public float ambientTempC = 20.0f;
@@ -48,11 +53,18 @@ namespace ForensicLab.LabStations
         private void Start()
         {
             LoadCaseParams();
+            measuredWidthMm = StartWidthMm;
+            measuredLengthMm = StartLengthMm;
             AutoBindAndCreateHandles();
             BuildForensicTileAndLines();
             AttachWorldLabels();
             Setup3DInteractions();
             UpdateSpatterVisual();
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.OnCaseChanged += _ => ResetForNewCase();
+            }
+            OnMeasurementsChanged?.Invoke();
             OnGuideStateChanged?.Invoke();
         }
 
@@ -224,6 +236,19 @@ namespace ForensicLab.LabStations
             discoveryHour24 = p.discoveryHour24;
         }
 
+        private void ResetForNewCase()
+        {
+            LoadCaseParams();
+            measuredWidthMm = StartWidthMm;
+            measuredLengthMm = StartLengthMm;
+            widthAdjusted = false;
+            lengthAdjusted = false;
+            mathSubmitted = false;
+            UpdateSpatterVisual();
+            OnMeasurementsChanged?.Invoke();
+            OnGuideStateChanged?.Invoke();
+        }
+
         public void SetSpatterWidth(float widthMm)
         {
             measuredWidthMm = Mathf.Clamp(widthMm, 2.0f, measuredLengthMm);
@@ -248,22 +273,26 @@ namespace ForensicLab.LabStations
             return Mathf.Asin(ratio) * Mathf.Rad2Deg;
         }
 
-        public float CalculateElapsedHoursSinceIncident()
+        public float CalculateElapsedHoursSinceIncident() =>
+            CalculateElapsedHours(bodyCoreTempC, ambientTempC, coolingConstantK);
+
+        public static float CalculateElapsedHours(float bodyC, float ambientC, float k)
         {
-            float numerator = Mathf.Max(0.05f, bodyCoreTempC - ambientTempC);
-            float denominator = Mathf.Max(0.1f, 37.0f - ambientTempC);
+            float numerator = Mathf.Max(0.05f, bodyC - ambientC);
+            float denominator = Mathf.Max(0.1f, 37.0f - ambientC);
             float ratio = Mathf.Clamp(numerator / denominator, 0.01f, 0.999f);
-            return -Mathf.Log(ratio) / Mathf.Max(0.001f, coolingConstantK);
+            return -Mathf.Log(ratio) / Mathf.Max(0.001f, k);
         }
 
-        public string GetFormattedIncidentTime()
-        {
-            float elapsed = CalculateElapsedHoursSinceIncident();
-            float incidentHour24 = discoveryHour24 - elapsed;
-            if (incidentHour24 < 0f) incidentHour24 += 24f;
+        public string GetFormattedIncidentTime() =>
+            FormatHour24(discoveryHour24 - CalculateElapsedHoursSinceIncident());
 
-            int hours = Mathf.FloorToInt(incidentHour24);
-            int mins = Mathf.RoundToInt((incidentHour24 - hours) * 60f);
+        public static string FormatHour24(float hour24)
+        {
+            if (hour24 < 0f) hour24 += 24f;
+
+            int hours = Mathf.FloorToInt(hour24);
+            int mins = Mathf.RoundToInt((hour24 - hours) * 60f);
             if (mins >= 60) { hours++; mins -= 60; }
             string ampm = hours >= 12 ? "PM" : "AM";
             int h12 = hours % 12;
@@ -322,17 +351,26 @@ namespace ForensicLab.LabStations
 
         public bool SubmitMathAnalysis()
         {
+            if (GameStateManager.Instance != null && !GameStateManager.Instance.IsReadyForLab("ev_spatter_cooling", out string notReady))
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnStationFeedback?.Invoke(notReady);
+                return false;
+            }
+
             var p = GameStateManager.Instance?.activeCase?.mathParams;
             float targetW = p != null ? p.spatterWidthMm : 11.5f;
             float targetL = p != null ? p.spatterLengthMm : 23.0f;
 
             float angle = CalculateImpactAngleDegrees();
-            float targetAngle = Mathf.Asin(targetW / targetL) * Mathf.Rad2Deg;
+            bool widthOk = Mathf.Abs(measuredWidthMm - targetW) <= ToleranceMm;
+            bool lengthOk = Mathf.Abs(measuredLengthMm - targetL) <= ToleranceMm;
 
-            if (Mathf.Abs(angle - targetAngle) > 4.0f)
+            if (!widthOk || !lengthOk)
             {
                 GameStateManager.Instance?.RecordWrongGuessPenalty();
-                OnStationFeedback?.Invoke($"Adjust 3D calipers to match evidence drop ({targetW:F1}mm x {targetL:F1}mm -> ~{targetAngle:F1} deg).");
+                string wrong = !widthOk && !lengthOk ? "Width (W) and Length (L) do" : (!widthOk ? "Width (W) does" : "Length (L) does");
+                OnStationFeedback?.Invoke($"{wrong} not match the blood drop yet. Compare the calipers with the size in the evidence log, then verify again.");
                 return false;
             }
 

@@ -117,6 +117,9 @@ namespace ForensicLab.CrimeScene
             if (GameStateManager.Instance != null)
             {
                 GameStateManager.Instance.OnCaseChanged += _ => ResetSceneToolsForNewCase();
+                _currentRoom = GameStateManager.Instance.ActiveLocationRoot;
+                GameStateManager.Instance.OnLocationChanged += OnRoomChanged;
+                GameStateManager.Instance.OnCaseResumed += RestoreTaggedEvidence;
             }
             SelectTool(CrimeSceneTool.Flashlight);
             BuildVirtualJoysticks();
@@ -135,6 +138,32 @@ namespace ForensicLab.CrimeScene
             }
         }
 
+        private GameObject _currentRoom;
+
+        /// <summary>Entering another room starts at its entrance, without the laser line of the previous room.</summary>
+        private void OnRoomChanged(string _)
+        {
+            var room = GameStateManager.Instance.ActiveLocationRoot;
+            if (room == _currentRoom) return;
+            _currentRoom = room;
+
+            _ballisticsPoints.Clear();
+            if (laserTrajectoryLine != null) laserTrajectoryLine.enabled = false;
+            if (shooterOriginIndicator != null) shooterOriginIndicator.gameObject.SetActive(false);
+            if (sceneCamera != null)
+            {
+                sceneCamera.transform.SetPositionAndRotation(new Vector3(0f, 1.65f, -3.0f), Quaternion.Euler(10f, 0f, 0f));
+                SyncCameraOrientation();
+            }
+        }
+
+        public bool RoomHasBallisticsPoints()
+        {
+            foreach (var item in _interactables)
+                if (item != null && item.isBallisticsImpactPoint && item.gameObject.activeInHierarchy) return true;
+            return false;
+        }
+
         public void ResetSceneToolsForNewCase()
         {
             luminolTimerRemaining = 0f;
@@ -147,13 +176,10 @@ namespace ForensicLab.CrimeScene
             RefreshInteractables();
             foreach (var item in _interactables)
             {
-                if (item == null) continue;
-                item.isTagged = false;
-                item.isDiscovered = false;
-                item.isLuminolSprayed = false;
+                if (item != null) item.ResetForNewCase();
             }
 
-            foreach (var marker in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            foreach (var marker in FindObjectsByType<Transform>(FindObjectsInactive.Include))
             {
                 if (marker != null && marker.name.StartsWith("EvidenceMarker_"))
                 {
@@ -161,6 +187,25 @@ namespace ForensicLab.CrimeScene
                 }
             }
             SelectTool(CrimeSceneTool.Flashlight);
+        }
+
+        /// <summary>Puts the numbered markers back beside the clues that were tagged before the case was saved.</summary>
+        private void RestoreTaggedEvidence()
+        {
+            var gm = GameStateManager.Instance;
+            foreach (string key in new[] { "lab4b", "vault", "dock" })
+            {
+                GameObject room = gm.ActiveLocations.GetRoot(key);
+                if (room == null) continue;
+                foreach (var item in room.GetComponentsInChildren<EvidenceInteractable>(true))
+                {
+                    var data = string.IsNullOrEmpty(item.evidenceId) ? null : gm.GetEvidence(item.evidenceId);
+                    if (data == null || !data.isCollected || item.isTagged) continue;
+                    item.isTagged = true;
+                    Transform at = item.markerSpawnPoint != null ? item.markerSpawnPoint : item.transform;
+                    SpawnYellowEvidenceMarker(at.position, _nextMarkerNumber++, room.transform);
+                }
+            }
         }
 
         public void SyncCameraOrientation()
@@ -174,7 +219,8 @@ namespace ForensicLab.CrimeScene
         public void RefreshInteractables()
         {
             _interactables.Clear();
-            _interactables.AddRange(FindObjectsByType<EvidenceInteractable>());
+            // Include inactive: only one crime scene location is active at a time
+            _interactables.AddRange(FindObjectsByType<EvidenceInteractable>(FindObjectsInactive.Include));
         }
 
         public void SelectTool(CrimeSceneTool tool)
@@ -509,8 +555,7 @@ namespace ForensicLab.CrimeScene
                     {
                         if (item != null && item.requiresLuminolReveal && !item.isTagged)
                         {
-                            item.isLuminolSprayed = false;
-                            item.isDiscovered = false;
+                            item.ClearLuminolSpray();
                         }
                     }
                     OnStatusMessage?.Invoke("Luminol chemiluminescence decayed after 25s (Pro CSI Mode)! Re-spray Luminol to continue.");
@@ -747,7 +792,7 @@ namespace ForensicLab.CrimeScene
                 int sprayed = 0;
                 foreach (var item in _interactables)
                 {
-                    if (item != null && item.requiresLuminolReveal &&
+                    if (item != null && item.requiresLuminolReveal && item.gameObject.activeInHierarchy &&
                         Vector3.Distance(item.transform.position, hit.point) <= 2.4f)
                     {
                         item.ApplyLuminolSpray();
@@ -763,7 +808,7 @@ namespace ForensicLab.CrimeScene
 
                 OnStatusMessage?.Invoke(sprayed > 0
                     ? "Luminol reagent applied (25s glow window)! Switch to UV Light to reveal chemiluminescence."
-                    : "Luminol sprayed. Aim near floor/fume hood and inspect with UV Light.");
+                    : $"Luminol sprayed, no reaction here. Aim at the floor near {GameStateManager.Instance?.ActiveLocations.luminolSpot} and inspect with UV Light.");
             }
         }
 
@@ -855,22 +900,23 @@ namespace ForensicLab.CrimeScene
             OnBallisticsCalculated?.Invoke(shooterHandPos, standingHeightM);
 
             var gm = GameStateManager.Instance;
-            string culpritName = gm != null ? gm.GetSuspectName(gm.activeCase?.primaryCulpritId) : "Marcus Cole";
             if (gm?.activeCase != null && gm.activeCase.hasDualAngleBallistics)
             {
                 float primaryElevDeg = Mathf.Atan2(Mathf.Abs(p2.y - p1.y), Vector2.Distance(new Vector2(p1.x, p1.z), new Vector2(p2.x, p2.z))) * Mathf.Rad2Deg;
                 float azimuthDeg = Mathf.Atan2(backDir.x, backDir.z) * Mathf.Rad2Deg;
-                OnStatusMessage?.Invoke($"Dual-Angle Ballistics Locked! Elevation: {primaryElevDeg:F1} deg | Azimuth: {azimuthDeg:F1} deg | Est. Height: {standingHeightM:F2}m (Matches {culpritName})");
+                OnStatusMessage?.Invoke($"Dual-Angle Ballistics Locked! Elevation: {primaryElevDeg:F1} deg | Azimuth: {azimuthDeg:F1} deg | Est. Height: {standingHeightM:F2}m. Which suspect is that tall?");
             }
             else
             {
-                OnStatusMessage?.Invoke($"Ballistics Laser Locked! Shooter pos ({shooterHandPos.x:F1}, {shooterHandPos.z:F1}), Est. Height: {standingHeightM:F2}m (Matches {culpritName})");
+                OnStatusMessage?.Invoke($"Ballistics Laser Locked! Shooter pos ({shooterHandPos.x:F1}, {shooterHandPos.z:F1}), Est. Height: {standingHeightM:F2}m. Which suspect is that tall?");
             }
         }
 
-        private void SpawnYellowEvidenceMarker(Vector3 worldPos, int number)
+        private void SpawnYellowEvidenceMarker(Vector3 worldPos, int number, Transform room = null)
         {
             GameObject marker = new GameObject($"EvidenceMarker_{number:00}");
+            if (room == null && _currentRoom != null) room = _currentRoom.transform;
+            if (room != null) marker.transform.SetParent(room, false); // hidden with its room
             marker.transform.position = worldPos + Vector3.up * 0.14f;
 
             // Yellow A-frame tent geometry

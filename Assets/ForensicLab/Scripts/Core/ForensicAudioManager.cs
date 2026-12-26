@@ -51,9 +51,23 @@ namespace ForensicLab.Core
             }
             Instance = this;
 
+            AudioListener.volume = IsMuted ? 0f : 1f;
             SetupSources();
             SynthesizeAllClips();
             StartAmbientPulse();
+        }
+
+        private const string PrefMutedKey = "ForensicLab_Muted";
+
+        public static bool IsMuted
+        {
+            get => PlayerPrefs.GetInt(PrefMutedKey, 0) == 1;
+            set
+            {
+                PlayerPrefs.SetInt(PrefMutedKey, value ? 1 : 0);
+                PlayerPrefs.Save();
+                AudioListener.volume = value ? 0f : 1f;
+            }
         }
 
         private void SetupSources()

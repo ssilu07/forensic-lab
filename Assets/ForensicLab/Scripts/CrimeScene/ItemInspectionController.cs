@@ -85,22 +85,23 @@ namespace ForensicLab.CrimeScene
         {
             if (!IsInspecting || _clonedPreview == null) return;
 
-            var mouse = Mouse.current;
-            if (mouse != null)
+            // Pointer covers both mouse and touchscreen
+            var pointer = Pointer.current;
+            if (pointer != null)
             {
-                if (mouse.leftButton.wasPressedThisFrame)
+                if (pointer.press.wasPressedThisFrame)
                 {
                     _dragging = true;
-                    _lastPointer = mouse.position.ReadValue();
+                    _lastPointer = pointer.position.ReadValue();
                 }
-                else if (mouse.leftButton.wasReleasedThisFrame)
+                else if (pointer.press.wasReleasedThisFrame)
                 {
                     _dragging = false;
                 }
 
                 if (_dragging)
                 {
-                    Vector2 pos = mouse.position.ReadValue();
+                    Vector2 pos = pointer.position.ReadValue();
                     Vector2 delta = pos - _lastPointer;
                     _lastPointer = pos;
                     _clonedPreview.transform.Rotate(Vector3.up, -delta.x * 0.45f, Space.World);

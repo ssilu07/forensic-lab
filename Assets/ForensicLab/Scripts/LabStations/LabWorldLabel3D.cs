@@ -42,6 +42,9 @@ namespace ForensicLab.LabStations
             lbl.localOffset = offset;
             if (accent.HasValue) lbl.accentColor = accent.Value;
             lbl.BuildUI();
+            // Awake has already built the UI with the default name and colour, so apply the real ones here.
+            lbl.SetText(labelText);
+            lbl._bgOutline.effectColor = new Color(lbl.accentColor.r, lbl.accentColor.g, lbl.accentColor.b, 0.75f);
             return lbl;
         }
 

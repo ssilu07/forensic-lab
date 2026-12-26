@@ -60,6 +60,7 @@ namespace ForensicLab.UI
 
             var go = new GameObject("ClickFlashOverlay", typeof(RectTransform), typeof(UnityEngine.UI.Image));
             go.transform.SetParent(transform, false);
+            go.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true; // otherwise it pushes the label aside
             go.transform.SetAsLastSibling();
 
             var rt = go.GetComponent<RectTransform>();

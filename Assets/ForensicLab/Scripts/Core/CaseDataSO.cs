@@ -61,6 +61,8 @@ namespace ForensicLab.Core
         public bool requiresLuminolAndUV;
         public bool isCollected;
         public bool isAnalyzed;
+        [Tooltip("A record that proves something by itself: it counts as analyzed as soon as it is tagged")]
+        public bool noLabNeeded;
         public string labResultSummary;
         public string linkedSuspectId;
         public Color markerColor = new Color(1f, 0.85f, 0.1f, 1f);
@@ -82,6 +84,14 @@ namespace ForensicLab.Core
         public bool isCulprit;
         public bool alibiBroken;
         [TextArea(2, 3)] public string alibiBrokenExplanation;
+
+        [Header("Answers to the two interrogation questions (Cases 01 to 03 keep theirs in InterrogationController)")]
+        [TextArea(2, 3)] public string timeAnswer;
+        public string timeMotive;
+        public bool timeNervous;
+        [TextArea(2, 3)] public string placeAnswer;
+        public string placeMotive;
+        public bool placeNervous;
     }
 
     [Serializable]
@@ -120,7 +130,7 @@ namespace ForensicLab.Core
     }
 
     [CreateAssetMenu(fileName = "CaseData_Pilot01", menuName = "ForensicLab/Case Data")]
-    public class CaseDataSO : ScriptableObject
+    public partial class CaseDataSO : ScriptableObject
     {
         [Header("Case Metadata")]
         public string caseId = "CASE-01";
@@ -129,6 +139,10 @@ namespace ForensicLab.Core
         public string caseTagline = "Free Pilot • Cu2+ Flame • AB- Serology • Newton's Cooling";
         public bool isUnlockedByDefault = true;
         [TextArea(3, 6)] public string briefing;
+        [Tooltip("Subtitles of the camera flight that opens the case")]
+        [TextArea(2, 3)] public string[] briefingBeats;
+        public string topicTimeLabel;
+        public string topicPlaceLabel;
 
         [Header("Evidence & Suspects")]
         public List<EvidenceItemData> evidenceItems = new List<EvidenceItemData>();
@@ -149,10 +163,29 @@ namespace ForensicLab.Core
         public int requiredLinksToSolve = 3;
         [TextArea(3, 6)] public string caseSolvedSummary;
 
+        /// <summary>All cases in campaign order. Solving one unlocks the next.</summary>
+        public static readonly string[] AllCaseIds = { "CASE-01", "CASE-02", "CASE-03", "CASE-04", "CASE-05", "CASE-06" };
+
+        /// <summary>The case after this one, or null after the last.</summary>
+        public static string GetNextCaseId(string id)
+        {
+            int i = Array.IndexOf(AllCaseIds, id);
+            return i >= 0 && i + 1 < AllCaseIds.Length ? AllCaseIds[i + 1] : null;
+        }
+
         public void InitializeByCaseId(string id)
         {
             switch (id)
             {
+                case "CASE-04":
+                    InitializeCase04();
+                    break;
+                case "CASE-05":
+                    InitializeCase05();
+                    break;
+                case "CASE-06":
+                    InitializeCase06();
+                    break;
                 case "CASE-02":
                     InitializeCase02();
                     break;
@@ -171,6 +204,13 @@ namespace ForensicLab.Core
         public void InitializePilotCase01()
         {
             caseId = "CASE-01";
+            briefingBeats = new[]
+            {
+                "11:30 PM — Locked Chemistry Lab 4B. Prof. Arthur Sterling was found unconscious beside the main workbench...",
+                "The catalyst formula vial is missing. Shattered safety glass and pale turquoise residue scar the fume hood threshold...",
+                "Three suspects. Six forensic stations. Sweep the room with Luminol and UV light—every trace tells the truth."
+            };
+            topicTimeLabel = topicPlaceLabel = null;
             caseNumber = 1;
             caseTitle = "The Midnight Lab Sabotage";
             caseTagline = "FREE PILOT • Cu2+ Emerald Flame • AB- Serology • DNA Gel • Newton's Cooling";
@@ -280,7 +320,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.ChromatographyNote,
                     targetStation = LabStationType.Chromatography,
                     requiresLuminolAndUV = false,
-                    isAnalyzed = true,
+                    noLabNeeded = true,
                     linkedSuspectId = "suspect_marcus",
                     labResultSummary = "Logbook proves Marcus Cole entered Lab 4B at 8:02 PM."
                 },
@@ -295,7 +335,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.ToxicologyPowder,
                     targetStation = LabStationType.FlameTest,
                     requiresLuminolAndUV = false,
-                    isAnalyzed = true,
+                    noLabNeeded = true,
                     linkedSuspectId = "suspect_marcus",
                     labResultSummary = "Safety boots carry Copper(II) residue matching Lab 4B."
                 }
@@ -384,6 +424,13 @@ namespace ForensicLab.Core
         public void InitializeCase02()
         {
             caseId = "CASE-02";
+            briefingBeats = new[]
+            {
+                "10:45 PM — The Grand Charity Gala. Lord Alistair collapsed after a single sip from the reserve decanter...",
+                "A shattered crystal tray, a bitter white powder, and a seating card that somebody has changed...",
+                "The hostess, the sommelier, the treasurer. Everyone smiled tonight, and one of them brought poison."
+            };
+            topicTimeLabel = topicPlaceLabel = null;
             caseNumber = 2;
             caseTitle = "The Poisoned Charity Gala";
             caseTagline = "K+ Lilac Flame • Wine Glass AFIS • pH 9.2 Alkaloid • Blood Type O+";
@@ -467,7 +514,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.BloodSpatter,
                     targetStation = LabStationType.ForensicMath,
                     requiresLuminolAndUV = false,
-                    labResultSummary = "Impact Angle = 30.0 deg; Cooling places collapse at ~8:45 PM, breaking Victoria's 9:30 PM claim."
+                    labResultSummary = "Impact Angle = 30.0 deg; Cooling places collapse at ~9:00 PM, breaking Victoria's 9:30 PM claim."
                 },
                 new EvidenceItemData
                 {
@@ -493,7 +540,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.ChromatographyNote,
                     targetStation = LabStationType.Chromatography,
                     requiresLuminolAndUV = false,
-                    isAnalyzed = true,
+                    noLabNeeded = true,
                     linkedSuspectId = "suspect_julian",
                     labResultSummary = "Access log proves Julian Moreau entered the VIP Reserve Cellar at 8:38 PM."
                 },
@@ -508,7 +555,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.ToxicologyPowder,
                     targetStation = LabStationType.FlameTest,
                     requiresLuminolAndUV = false,
-                    isAnalyzed = true,
+                    noLabNeeded = true,
                     linkedSuspectId = "suspect_julian",
                     labResultSummary = "Apron lining carries Potassium (K+) pH 9.2 alkaloid matching the wine glass."
                 }
@@ -529,7 +576,7 @@ namespace ForensicLab.Core
                     dnaFragmentSizesBp = new int[] { 980, 700, 420, 200 },
                     fingerprintMinutiae = new Vector2[] { new Vector2(0.24f, 0.69f), new Vector2(0.54f, 0.43f), new Vector2(0.77f, 0.22f) },
                     isCulprit = false,
-                    alibiBrokenExplanation = "Newton's Cooling places the poisoning ~2 hours before 10:45 PM (~8:45 PM), breaking Victoria's 9:30 PM claim."
+                    alibiBrokenExplanation = "Newton's Cooling places the poisoning ~1.75 hours before 10:45 PM (~9:00 PM), breaking Victoria's 9:30 PM claim."
                 },
                 new SuspectProfile
                 {
@@ -597,6 +644,13 @@ namespace ForensicLab.Core
         public void InitializeCase03()
         {
             caseId = "CASE-03";
+            briefingBeats = new[]
+            {
+                "11:45 PM — The Bio-Vault. An alarm, a blasted seal, and a guard found cold in the cryo-core chamber...",
+                "White dust covers the airlock. Two impact points mark the path of a kinetic round through the blast glass...",
+                "Three people know this vault from the inside. Trace the shot, test the dust, and find the insider."
+            };
+            topicTimeLabel = topicPlaceLabel = null;
             caseNumber = 3;
             caseTitle = "The Bio-Vault Heist";
             caseTagline = "Ca2+ Brick-Red Flame • Dual-Angle Ballistics • Blood Type A-";
@@ -706,7 +760,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.ChromatographyNote,
                     targetStation = LabStationType.Chromatography,
                     requiresLuminolAndUV = false,
-                    isAnalyzed = true,
+                    noLabNeeded = true,
                     linkedSuspectId = "suspect_viktor",
                     labResultSummary = "Armory log proves Viktor Krol checked out the kinetic breacher at 8:10 PM."
                 },
@@ -721,7 +775,7 @@ namespace ForensicLab.Core
                     category = EvidenceCategory.ToxicologyPowder,
                     targetStation = LabStationType.FlameTest,
                     requiresLuminolAndUV = false,
-                    isAnalyzed = true,
+                    noLabNeeded = true,
                     linkedSuspectId = "suspect_viktor",
                     labResultSummary = "Tactical boots carry Ca2+ breach dust matching the Bio-Vault."
                 }

@@ -20,7 +20,17 @@ namespace ForensicLab.Deduction
     /// </summary>
     public class DeductionBoardController : MonoBehaviour
     {
-        public static DeductionBoardController Instance { get; private set; }
+        private static DeductionBoardController _instance;
+
+        /// <summary>Also finds the board while it is still switched off, so links made elsewhere are never lost.</summary>
+        public static DeductionBoardController Instance
+        {
+            get
+            {
+                if (_instance == null) _instance = FindAnyObjectByType<DeductionBoardController>(FindObjectsInactive.Include);
+                return _instance;
+            }
+        }
 
         [Header("3D Corkboard String Container")]
         public Transform stringParent;
@@ -38,7 +48,7 @@ namespace ForensicLab.Deduction
 
         private void Awake()
         {
-            Instance = this;
+            _instance = this;
         }
 
         public void SelectEvidenceCard(string evidenceId)
@@ -62,6 +72,15 @@ namespace ForensicLab.Deduction
 
             var ev = GameStateManager.Instance?.GetEvidence(selectedEvidenceId);
             if (ev == null) return;
+
+            if (!ev.isCollected)
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnBoardFeedback?.Invoke($"'{ev.title}' has not been tagged yet. Find it at the crime scene ({ev.locationName}) first!");
+                selectedEvidenceId = null;
+                OnSelectionChanged?.Invoke(null);
+                return;
+            }
 
             if (!ev.isAnalyzed)
             {
@@ -96,6 +115,7 @@ namespace ForensicLab.Deduction
 
             selectedEvidenceId = null;
             OnLinksUpdated?.Invoke();
+            GameStateManager.Instance?.SaveCase();
         }
 
         private bool ValidateScientificLink(string evidenceId, string suspectId)
@@ -159,10 +179,11 @@ namespace ForensicLab.Deduction
                 gm.SolveCase(summary);
                 OnBoardFeedback?.Invoke("VERDICT ACCEPTED! Case Solved!");
             }
-            else if (suspectId == gm.activeCase.primaryCulpritId)
+            else if (validLinks < gm.activeCase.requiredLinksToSolve)
             {
+                // The same answer for guilty and innocent suspects, so that guessing gives nothing away
                 gm.RecordWrongAccusation();
-                OnBoardFeedback?.Invoke($"You need at least {gm.activeCase.requiredLinksToSolve} valid lab links on {culpritName} before presenting the verdict (currently {validLinks}).");
+                OnBoardFeedback?.Invoke($"NOT ENOUGH PROOF! An accusation needs {gm.activeCase.requiredLinksToSolve} verified links. {gm.GetSuspectName(suspectId)} has {validLinks}.");
             }
             else
             {
@@ -194,6 +215,7 @@ namespace ForensicLab.Deduction
             });
             if (valid) MarkSuspectAlibiBroken(suspectId);
             OnLinksUpdated?.Invoke();
+            GameStateManager.Instance?.SaveCase();
         }
     }
 }

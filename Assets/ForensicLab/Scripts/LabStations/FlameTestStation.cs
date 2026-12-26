@@ -59,6 +59,7 @@ namespace ForensicLab.LabStations
         private Color _targetOuterFlameColor;
         private Color _targetLitmusColor = Color.white;
         private Color _currentLitmusColor = Color.white;
+        private Color _initialLitmusColor = Color.white;
 
         private void Start()
         {
@@ -79,8 +80,13 @@ namespace ForensicLab.LabStations
             if (hclDropParticles != null) hclDropParticles.Stop();
             if (litmusStripRenderer != null) _currentLitmusColor = litmusStripRenderer.material.color;
             _targetLitmusColor = _currentLitmusColor;
+            _initialLitmusColor = _currentLitmusColor;
 
             Setup3DInteractions();
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.OnCaseChanged += _ => ResetForNewCase();
+            }
             OnGuideStateChanged?.Invoke();
         }
 
@@ -440,6 +446,32 @@ namespace ForensicLab.LabStations
             if (hclDropParticles != null) hclDropParticles.Stop();
         }
 
+        private void ResetForNewCase()
+        {
+            burnerOn = false;
+            loopHasSample = false;
+            flameTested = false;
+            litmusTested = false;
+            acidTested = false;
+            ionSubmitted = false;
+            _isLoopInFlame = false;
+            _flameHoldTime = 0f;
+
+            SetFlameActive(false);
+            ForensicAudioManager.Instance?.SetBunsenBurnerLoop(false);
+            ApplyFlameColor(_defaultFlameColor);
+            _currentOuterFlameColor = _defaultFlameColor;
+            _currentLitmusColor = _initialLitmusColor;
+            _targetLitmusColor = _initialLitmusColor;
+            if (litmusStripRenderer != null) litmusStripRenderer.material.color = _initialLitmusColor;
+
+            if (wireLoopTransform != null) wireLoopTransform.localPosition = _loopRestPos;
+            EndHclDrag();
+            if (hclDropperTransform != null) hclDropperTransform.localRotation = _hclRestRot;
+            if (acidFizzParticles != null) acidFizzParticles.Stop();
+            OnGuideStateChanged?.Invoke();
+        }
+
         public void ToggleBurner()
         {
             burnerOn = !burnerOn;
@@ -533,6 +565,13 @@ namespace ForensicLab.LabStations
 
         public bool SubmitIonIdentification(ChemicalIonType guessedIon)
         {
+            if (GameStateManager.Instance != null && !GameStateManager.Instance.IsReadyForLab("ev_copper_powder", out string notReady))
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnStationFeedback?.Invoke(notReady);
+                return false;
+            }
+
             if (!flameTested)
             {
                 OnStationFeedback?.Invoke("Perform the Flame Test before submitting your chemical identification!");
@@ -572,7 +611,7 @@ namespace ForensicLab.LabStations
             };
         }
 
-        private static string GetIonColorDescription(ChemicalIonType ion)
+        public static string GetIonColorDescription(ChemicalIonType ion)
         {
             return ion switch
             {

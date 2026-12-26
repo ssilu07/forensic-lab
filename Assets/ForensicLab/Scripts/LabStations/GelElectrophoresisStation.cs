@@ -43,7 +43,7 @@ namespace ForensicLab.LabStations
         private Renderer _uvGlowPlateRenderer;
         private LabDraggable3D _pipetteDraggable;
         private LabDraggable3D _switchClickable;
-        private readonly string[] _laneNames = { "Crime Scene", "Elena", "Marcus", "Liam" };
+        private static readonly Color EmptyWellColor = new Color(0.15f, 0.22f, 0.30f, 0.7f);
 
         private void Start()
         {
@@ -60,6 +60,10 @@ namespace ForensicLab.LabStations
             if (uvTransilluminatorLight != null) uvTransilluminatorLight.enabled = false;
             SetBandsVisible(false);
             UpdatePowerSwitchVisual();
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.OnCaseChanged += _ => ResetForNewCase();
+            }
             OnGuideStateChanged?.Invoke();
         }
 
@@ -205,7 +209,7 @@ namespace ForensicLab.LabStations
                 if (r != null)
                 {
                     r.material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-                    r.material.color = new Color(0.15f, 0.22f, 0.30f, 0.7f);
+                    r.material.color = EmptyWellColor;
                     _wellDyeRenderers[i] = r;
                 }
             }
@@ -327,9 +331,43 @@ namespace ForensicLab.LabStations
             }
             else
             {
-                string label = laneIndex < _laneNames.Length ? _laneNames[laneIndex] : $"Well {laneIndex + 1}";
+                string label = GetLaneName(laneIndex);
                 OnStationFeedback?.Invoke($"DNA dispensed into Well {laneIndex + 1} ({label}). {loadedCount}/4 wells loaded.");
             }
+        }
+
+        private static string GetLaneName(int laneIndex)
+        {
+            if (laneIndex == 0) return "Crime Scene";
+            var suspects = GameStateManager.Instance?.activeCase?.suspects;
+            return suspects != null && laneIndex <= suspects.Count
+                ? suspects[laneIndex - 1].fullName
+                : $"Suspect {laneIndex}";
+        }
+
+        private void ResetForNewCase()
+        {
+            LoadDnaProfiles();
+            samplesLoaded = false;
+            powerOn100V = false;
+            migrationComplete = false;
+            uvTransilluminatorOn = false;
+            dnaSubmitted = false;
+            _elapsed = 0f;
+
+            for (int i = 0; i < _wellsLoaded.Length; i++)
+            {
+                _wellsLoaded[i] = false;
+                if (i < _wellDyeRenderers.Length && _wellDyeRenderers[i] != null)
+                    _wellDyeRenderers[i].material.color = EmptyWellColor;
+            }
+
+            if (cathodeBubbleParticles != null) cathodeBubbleParticles.Stop();
+            if (anodeBubbleParticles != null) anodeBubbleParticles.Stop();
+            UpdatePowerSwitchVisual();
+            UpdateUVVisual();
+            UpdateBandPositions(0f);
+            OnGuideStateChanged?.Invoke();
         }
 
         public void LoadDnaProfiles()
@@ -433,6 +471,18 @@ namespace ForensicLab.LabStations
         public void ToggleUVTransilluminator()
         {
             uvTransilluminatorOn = !uvTransilluminatorOn;
+            UpdateUVVisual();
+            ForensicAudioManager.Instance?.PlayUVClick();
+            ForensicAudioManager.Instance?.SetUVHumLoop(uvTransilluminatorOn);
+
+            OnStationFeedback?.Invoke(uvTransilluminatorOn
+                ? "UV Transilluminator ON: Ethidium-bromide DNA bands glowing bright orange!"
+                : "UV Transilluminator OFF.");
+            OnGuideStateChanged?.Invoke();
+        }
+
+        private void UpdateUVVisual()
+        {
             if (uvTransilluminatorLight != null) uvTransilluminatorLight.enabled = uvTransilluminatorOn;
             if (_uvGlowPlateRenderer != null)
             {
@@ -445,13 +495,6 @@ namespace ForensicLab.LabStations
                 }
             }
             SetBandsVisible(uvTransilluminatorOn);
-            ForensicAudioManager.Instance?.PlayUVClick();
-            ForensicAudioManager.Instance?.SetUVHumLoop(uvTransilluminatorOn);
-
-            OnStationFeedback?.Invoke(uvTransilluminatorOn
-                ? "UV Transilluminator ON: Ethidium-bromide DNA bands glowing bright orange!"
-                : "UV Transilluminator OFF.");
-            OnGuideStateChanged?.Invoke();
         }
 
         private void Update()
@@ -521,6 +564,13 @@ namespace ForensicLab.LabStations
 
         public bool SubmitDnaMatch(string suspectId)
         {
+            if (GameStateManager.Instance != null && !GameStateManager.Instance.IsReadyForLab("ev_dna_swab", out string notReady))
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnStationFeedback?.Invoke(notReady);
+                return false;
+            }
+
             if (!migrationComplete)
             {
                 OnStationFeedback?.Invoke("Run the 100V electrophoresis until migration completes first!");

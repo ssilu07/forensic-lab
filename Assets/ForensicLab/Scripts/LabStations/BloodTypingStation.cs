@@ -276,6 +276,13 @@ namespace ForensicLab.LabStations
 
         public bool SubmitBloodTypeDeduction(BloodTypeEnum guessedType)
         {
+            if (GameStateManager.Instance != null && !GameStateManager.Instance.IsReadyForLab("ev_luminol_blood", out string notReady))
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnStationFeedback?.Invoke(notReady);
+                return false;
+            }
+
             if (!antiATested || !antiBTested || !antiRhTested)
             {
                 OnStationFeedback?.Invoke("Drop blood into all 3 slide wells (Anti-A, Anti-B, Anti-Rh) first!");

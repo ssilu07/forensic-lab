@@ -36,6 +36,7 @@ Recordings/
 *.app
 *.jks
 *.keystore
+keystore.properties
 
 # OS generated
 .DS_Store

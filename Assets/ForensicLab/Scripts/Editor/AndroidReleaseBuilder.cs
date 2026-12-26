@@ -11,9 +11,8 @@ namespace ForensicLab.Editor
     public static class AndroidReleaseBuilder
     {
         private const string KeystoreFile = "forensiclab-release.jks";
-        private const string StorePass = "8750257510";
+        private const string CredentialsFile = "keystore.properties"; // gitignored
         private const string KeyAlias = "key0";
-        private const string KeyPass = "8750257510";
         private const string OutputAabPath = "Builds/Android/ForensicLab_Release.aab";
         private const string OutputApkPath = "Builds/Android/ForensicLab_Release.apk";
 
@@ -29,6 +28,24 @@ namespace ForensicLab.Editor
             BuildAndroidRelease(OutputApkPath, buildAppBundle: false);
         }
 
+        // Environment variable first, then the local gitignored keystore.properties file
+        private static string GetCredential(string projectRoot, string envName, string propertyName)
+        {
+            string value = System.Environment.GetEnvironmentVariable(envName);
+            if (!string.IsNullOrEmpty(value)) return value;
+
+            string path = Path.Combine(projectRoot, CredentialsFile);
+            if (!File.Exists(path)) return null;
+            string prefix = propertyName + "=";
+            string line = File.ReadLines(path).FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+            return line?.Substring(prefix.Length).Trim();
+        }
+
+        private static void ExitIfBatchMode()
+        {
+            if (Application.isBatchMode) EditorApplication.Exit(1);
+        }
+
         private static void BuildAndroidRelease(string outputPath, bool buildAppBundle)
         {
             string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -36,7 +53,16 @@ namespace ForensicLab.Editor
             if (!File.Exists(keystoreFullPath))
             {
                 Debug.LogError($"[AndroidReleaseBuilder] Keystore not found at: {keystoreFullPath}");
-                EditorApplication.Exit(1);
+                ExitIfBatchMode();
+                return;
+            }
+
+            string storePass = GetCredential(projectRoot, "FORENSICLAB_KEYSTORE_PASS", "storePassword");
+            string keyPass = GetCredential(projectRoot, "FORENSICLAB_KEY_PASS", "keyPassword");
+            if (string.IsNullOrEmpty(storePass) || string.IsNullOrEmpty(keyPass))
+            {
+                Debug.LogError($"[AndroidReleaseBuilder] Signing passwords missing. Add storePassword= and keyPassword= to {CredentialsFile}, or set FORENSICLAB_KEYSTORE_PASS and FORENSICLAB_KEY_PASS.");
+                ExitIfBatchMode();
                 return;
             }
 
@@ -49,9 +75,9 @@ namespace ForensicLab.Editor
             // Configure signing
             PlayerSettings.Android.useCustomKeystore = true;
             PlayerSettings.Android.keystoreName = keystoreFullPath;
-            PlayerSettings.Android.keystorePass = StorePass;
+            PlayerSettings.Android.keystorePass = storePass;
             PlayerSettings.Android.keyaliasName = KeyAlias;
-            PlayerSettings.Android.keyaliasPass = KeyPass;
+            PlayerSettings.Android.keyaliasPass = keyPass;
 
             // Release settings (IL2CPP + ARM64/ARMv7)
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
@@ -69,7 +95,7 @@ namespace ForensicLab.Editor
             if (scenes.Length == 0)
             {
                 Debug.LogError("[AndroidReleaseBuilder] No enabled scenes in EditorBuildSettings.");
-                EditorApplication.Exit(1);
+                ExitIfBatchMode();
                 return;
             }
 
@@ -93,7 +119,7 @@ namespace ForensicLab.Editor
             else
             {
                 Debug.LogError($"[AndroidReleaseBuilder] {kind} Build FAILED with result: {summary.result}, errors: {summary.totalErrors}");
-                EditorApplication.Exit(1);
+                ExitIfBatchMode();
             }
         }
     }

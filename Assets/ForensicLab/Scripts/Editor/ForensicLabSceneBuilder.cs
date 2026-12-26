@@ -85,6 +85,7 @@ namespace ForensicLab.Editor
             GameObject crimeSceneRoot = BuildCrimeScene(gsm, out Camera csCam, out CrimeSceneToolController toolCtrl);
             gsm.crimeSceneRoot = crimeSceneRoot;
             gsm.crimeSceneCamera = csCam;
+            CaseLocationBuilder.Build(gsm);
 
             // 6-Station 3D Forensic Lab Workbench
             GameObject labRoot = BuildForensicLab(out Camera labCam, out var chrom, out var flame, out var gel, out var blood, out var math, out var fp);
@@ -266,7 +267,85 @@ namespace ForensicLab.Editor
             CreateNoirSpotLight(dock.transform, "Dock_MoonRimLight", new Vector3(2.4f, 2.6f, 3.4f), new Vector3(30f, -145f, 0f), new Color(0.32f, 0.58f, 0.98f), 3.6f, 10f, 60f, true);
             dock.SetActive(false);
 
+            ApplyCrimeSceneLighting(root, lab4b, vault, dock);
             return root;
+        }
+
+        [MenuItem("ForensicLab/Refresh Crime Scene Lighting")]
+        public static void RefreshCrimeSceneLighting()
+        {
+            var gsm = UnityEngine.Object.FindFirstObjectByType<GameStateManager>(FindObjectsInactive.Include);
+            if (gsm == null)
+            {
+                Debug.LogError("No GameStateManager in the open scene.");
+                return;
+            }
+            ApplyCrimeSceneLighting(gsm.crimeSceneRoot, gsm.lab4bLocationRoot, gsm.vaultLocationRoot, gsm.dockLocationRoot);
+            EditorSceneManager.MarkAllScenesDirty();
+        }
+
+        /// <summary>
+        /// Keeps the three crime scene locations readable on a phone screen. The mobile renderer allows only 4 extra
+        /// lights per object and Lab 4B already uses them all (with the flashlight), so its existing lights are
+        /// strengthened instead of adding more. Surfaces are dark by design, so an exposure lift does the rest; its
+        /// volume lives under the crime scene root and is therefore off in the lab and the other rooms.
+        /// </summary>
+        private static void ApplyCrimeSceneLighting(GameObject crimeSceneRoot, GameObject lab4b, GameObject vault, GameObject dock)
+        {
+            crimeSceneRoot.transform.Find("NoirKeyLight").GetComponent<Light>().intensity = 2.2f;
+            SetSpot(lab4b, "Lab4B_OverheadKey", 10f, 110f);
+            SetSpot(vault, "Vault_FrostKeySpot", 11f, 110f);
+            SetSpot(dock, "Dock_SodiumKeySpot", 10.5f, 110f);
+            SetFill(vault, "Vault_FrontFill", new Color(0.72f, 0.88f, 1f));
+            SetFill(dock, "Dock_FrontFill", new Color(1f, 0.86f, 0.66f));
+
+            const string profilePath = "Assets/ForensicLab/Data/CrimeSceneExposure.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, profilePath);
+            }
+            if (!profile.TryGet(out ColorAdjustments exposure))
+            {
+                exposure = profile.Add<ColorAdjustments>(false);
+                exposure.name = nameof(ColorAdjustments);
+                AssetDatabase.AddObjectToAsset(exposure, profile);
+            }
+            exposure.postExposure.Override(1.6f);
+            exposure.contrast.Override(0f);
+            EditorUtility.SetDirty(exposure);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssetIfDirty(profile);
+
+            var volumeTransform = crimeSceneRoot.transform.Find("CrimeSceneExposure");
+            var volume = volumeTransform != null
+                ? volumeTransform.GetComponent<Volume>()
+                : new GameObject("CrimeSceneExposure").AddComponent<Volume>();
+            volume.transform.SetParent(crimeSceneRoot.transform, false);
+            volume.isGlobal = true;
+            volume.priority = 5f;
+            volume.sharedProfile = profile;
+        }
+
+        private static void SetSpot(GameObject location, string name, float intensity, float angle)
+        {
+            var l = location.transform.Find(name).GetComponent<Light>();
+            l.intensity = intensity;
+            l.spotAngle = angle;
+        }
+
+        private static void SetFill(GameObject location, string name, Color color)
+        {
+            var existing = location.transform.Find(name);
+            var l = existing != null ? existing.GetComponent<Light>() : new GameObject(name).AddComponent<Light>();
+            l.transform.SetParent(location.transform, false);
+            l.transform.localPosition = new Vector3(0f, 2.6f, -1.6f);
+            l.type = LightType.Point;
+            l.color = color;
+            l.intensity = 6f;
+            l.range = 11f;
+            l.shadows = LightShadows.None;
         }
 
         private static GameObject BuildForensicLab(
@@ -475,8 +554,94 @@ namespace ForensicLab.Editor
             ctrl.liamModel = SpawnGLB("Suspects_Board/Suspect_LiamChen.glb", root.transform, new Vector3(0, 0, 0.68f), new Vector3(0, 180f, 0), 1f);
             ctrl.marcusModel.SetActive(false);
             ctrl.liamModel.SetActive(false);
+            SpawnExtraSuspects(ctrl);
 
             return root;
+        }
+
+        private static readonly (string id, string glb)[] ExtraSuspects =
+        {
+            ("suspect_victoria", "Suspect_LadyVictoria"),
+            ("suspect_julian", "Suspect_JulianMoreau"),
+            ("suspect_claire", "Suspect_ClaireBeaumont"),
+            ("suspect_nadia", "Suspect_NadiaOkafor"),
+            ("suspect_viktor", "Suspect_ViktorKrol"),
+            ("suspect_devon", "Suspect_DevonReyes"),
+            ("suspect_meera", "Suspect_MeeraIyer"),
+            ("suspect_anton", "Suspect_AntonBrandt"),
+            ("suspect_rosa", "Suspect_RosaDelgado"),
+            ("suspect_farah", "Suspect_FarahQureshi"),
+            ("suspect_greta", "Suspect_GretaLindqvist"),
+            ("suspect_ravi", "Suspect_RaviMenon"),
+            ("suspect_kabir", "Suspect_KabirAnand"),
+            ("suspect_tomas", "Suspect_TomasPereira"),
+            ("suspect_grace", "Suspect_GraceWhitlock")
+        };
+
+        private static void SpawnExtraSuspects(InterrogationController ctrl)
+        {
+            foreach (var old in ctrl.extraSuspectModels)
+                if (old != null && old.model != null) UnityEngine.Object.DestroyImmediate(old.model);
+            ctrl.extraSuspectModels.Clear();
+
+            foreach (var (id, glb) in ExtraSuspects)
+            {
+                var model = SpawnGLB($"Suspects_Board/{glb}.glb", ctrl.transform, new Vector3(0, 0, 0.68f), new Vector3(0, 180f, 0), 1f);
+                model.SetActive(false);
+                ctrl.extraSuspectModels.Add(new SuspectModelEntry { suspectId = id, model = model });
+            }
+        }
+
+        /// <summary>
+        /// Updates only the interrogation suspects in the open scene, without rebuilding the rest of it.
+        /// </summary>
+        [MenuItem("ForensicLab/Refresh Interrogation Suspects")]
+        public static void RefreshInterrogationSuspects()
+        {
+            var ctrl = UnityEngine.Object.FindFirstObjectByType<InterrogationController>(FindObjectsInactive.Include);
+            if (ctrl == null)
+            {
+                Debug.LogError("No InterrogationController in the open scene.");
+                return;
+            }
+
+            foreach (var model in new[] { ctrl.elenaModel, ctrl.marcusModel, ctrl.liamModel })
+            {
+                if (model == null) continue;
+                string path = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(model);
+                ProceduralPBRTextures.ApplyPBRToInstance(model, path);
+            }
+
+            SpawnExtraSuspects(ctrl);
+            EditorUtility.SetDirty(ctrl);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(ctrl.gameObject.scene);
+            AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>
+        /// Re-applies every prop's own colours in the open scene, without rebuilding the rest of it.
+        /// Renderers whose material was replaced by hand are left alone.
+        /// </summary>
+        [MenuItem("ForensicLab/Refresh Prop Colours")]
+        public static void RefreshPropColours()
+        {
+            const string modelsFolder = "Assets/ForensicLab/Models/";
+            var props = new System.Collections.Generic.HashSet<GameObject>();
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include))
+            {
+                if (PrefabUtility.GetCorrespondingObjectFromSource(r) == null) continue;
+                string path = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(r);
+                if (!path.StartsWith(modelsFolder) || path.Contains("/Suspect_")) continue;
+                string current = AssetDatabase.GetAssetPath(r.sharedMaterial);
+                if (!current.Contains("/PBR_Upgraded/") && !current.EndsWith(".glb")) continue;
+
+                ProceduralPBRTextures.ApplyPBRToRenderer(r, path.Substring(modelsFolder.Length));
+                props.Add(PrefabUtility.GetNearestPrefabInstanceRoot(r));
+            }
+
+            EditorSceneManager.MarkAllScenesDirty();
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[ForensicLab] Refreshed the colours of {props.Count} props.");
         }
 
         private static GameObject BuildDeductionBoard(out Camera dedCam)
@@ -492,7 +657,7 @@ namespace ForensicLab.Editor
 
             CreateNoirSpotLight(root.transform, "Deduction_BoardKeySpot", new Vector3(-0.2f, 2.6f, -1.5f), new Vector3(24f, -10f, 0f), new Color(0.95f, 0.92f, 0.85f), 3.6f, 8f, 65f, true);
 
-            SpawnGLB("Suspects_Board/Corkboard_Deduction.glb", root.transform, new Vector3(-0.8f, 0.8f, 0.5f), Vector3.zero, 1f);
+            SpawnGLB("Suspects_Board/Corkboard_Deduction.glb", root.transform, new Vector3(-0.8f, 0.8f, 0.5f), new Vector3(0, 180f, 0), 1f);
             root.AddComponent<DeductionBoardController>();
             return root;
         }

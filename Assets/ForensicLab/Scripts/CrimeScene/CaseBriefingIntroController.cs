@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 namespace ForensicLab.CrimeScene
 {
     /// <summary>
-    /// Plays a 10-second cinematic Case Briefing Intro camera fly-through of Lab 4B
+    /// Plays a cinematic Case Briefing Intro camera fly-through of the active case's main room
     /// with typewriter subtitle narration and procedural noir synth audio.
     /// </summary>
     public class CaseBriefingIntroController : MonoBehaviour
@@ -35,7 +35,7 @@ namespace ForensicLab.CrimeScene
             public Vector3 lookTarget;
         }
 
-        private readonly FlyWaypoint[] _waypoints = new FlyWaypoint[]
+        private static readonly FlyWaypoint[] Lab4bFlight = new FlyWaypoint[]
         {
             new FlyWaypoint { position = new Vector3(3.10f, 2.45f, -2.50f), lookTarget = new Vector3(0.15f, 0.70f, 0.70f) },
             new FlyWaypoint { position = new Vector3(-0.35f, 1.35f, -0.35f), lookTarget = new Vector3(-1.65f, 0.75f, 2.15f) },
@@ -43,12 +43,17 @@ namespace ForensicLab.CrimeScene
             new FlyWaypoint { position = new Vector3(0.00f, 1.65f, -3.00f), lookTarget = new Vector3(0.00f, 1.12f, 0.00f) }
         };
 
-        private readonly string[] _narrationBeats = new string[]
+        // The other main rooms are all 9.2 m wide with their main table at z = 1.2
+        private static readonly FlyWaypoint[] RoomFlight = new FlyWaypoint[]
         {
-            "11:30 PM — Locked Chemistry Lab 4B. Prof. Arthur Sterling was found unconscious beside the main workbench...",
-            "The catalyst formula vial is missing. Shattered safety glass and pale turquoise residue scar the fume hood threshold...",
-            "Three suspects. Six forensic stations. Sweep the room with Luminol and UV light—every trace tells the truth."
+            new FlyWaypoint { position = new Vector3(2.90f, 2.60f, -3.10f), lookTarget = new Vector3(-0.40f, 0.90f, 1.60f) },
+            new FlyWaypoint { position = new Vector3(-2.20f, 2.00f, -2.30f), lookTarget = new Vector3(0.20f, 0.90f, 1.30f) },
+            new FlyWaypoint { position = new Vector3(0.00f, 1.50f, -1.00f), lookTarget = new Vector3(0.00f, 0.85f, 1.10f) },
+            new FlyWaypoint { position = new Vector3(0.00f, 1.65f, -3.00f), lookTarget = new Vector3(0.00f, 1.12f, 0.00f) }
         };
+
+        private FlyWaypoint[] _waypoints = Lab4bFlight;
+        private string[] _narrationBeats = { string.Empty };
 
         private Coroutine _introRoutine;
 
@@ -75,6 +80,11 @@ namespace ForensicLab.CrimeScene
             if (targetCamera == null) targetCamera = GameStateManager.Instance?.crimeSceneCamera;
             if (targetCamera == null) return;
 
+            var c = GameStateManager.Instance?.activeCase;
+            if (c == null || c.briefingBeats == null || c.briefingBeats.Length == 0) return;
+            _narrationBeats = c.briefingBeats;
+            _waypoints = c.caseId == "CASE-01" ? Lab4bFlight : RoomFlight;
+
             if (_introRoutine != null) StopCoroutine(_introRoutine);
             _introRoutine = StartCoroutine(RunFlyThroughRoutine());
         }
@@ -93,7 +103,7 @@ namespace ForensicLab.CrimeScene
         private void Update()
         {
             if (!IsPlaying || Keyboard.current == null) return;
-            if (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.escapeKey.wasPressedThisFrame)
+            if (Keyboard.current.spaceKey.wasPressedThisFrame) // the back button is handled by the HUD
             {
                 SkipIntro();
             }

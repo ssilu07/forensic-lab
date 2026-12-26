@@ -47,6 +47,22 @@ namespace ForensicLab.CrimeScene
             }
         }
 
+        public void ClearLuminolSpray()
+        {
+            isLuminolSprayed = false;
+            isDiscovered = !requiresLuminolReveal;
+            if (_runtimeMaterial != null)
+            {
+                _runtimeMaterial.SetFloat(LuminolSprayedProp, 0f);
+            }
+        }
+
+        public void ResetForNewCase()
+        {
+            isTagged = false;
+            ClearLuminolSpray();
+        }
+
         public void MarkDiscoveredByUV()
         {
             if (isLuminolSprayed)

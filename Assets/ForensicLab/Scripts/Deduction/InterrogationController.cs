@@ -8,8 +8,17 @@ namespace ForensicLab.Deduction
 {
     public enum InterrogationTopic
     {
-        EightPM,
-        FumeHood
+        /// <summary>When the incident happened (e.g. 8:00 PM in Case 01).</summary>
+        IncidentTime,
+        /// <summary>The key object or place of the crime (e.g. the Fume Hood in Case 01).</summary>
+        KeyLocation
+    }
+
+    [Serializable]
+    public class SuspectModelEntry
+    {
+        public string suspectId;
+        public GameObject model;
     }
 
     /// <summary>
@@ -19,12 +28,24 @@ namespace ForensicLab.Deduction
     /// </summary>
     public class InterrogationController : MonoBehaviour
     {
-        public static InterrogationController Instance { get; private set; }
+        private static InterrogationController _instance;
+
+        /// <summary>Also finds the controller while the interrogation room is still switched off.</summary>
+        public static InterrogationController Instance
+        {
+            get
+            {
+                if (_instance == null) _instance = FindAnyObjectByType<InterrogationController>(FindObjectsInactive.Include);
+                return _instance;
+            }
+        }
 
         [Header("3D Suspect Models")]
         public GameObject elenaModel;
         public GameObject marcusModel;
         public GameObject liamModel;
+        [Tooltip("Suspects of Case 02 and later")]
+        public List<SuspectModelEntry> extraSuspectModels = new List<SuspectModelEntry>();
 
         [Header("Cinematic Framing")]
         public Camera interrogationCamera;
@@ -52,6 +73,7 @@ namespace ForensicLab.Deduction
         private readonly Dictionary<string, SuspectProceduralAnimator> _animators = new Dictionary<string, SuspectProceduralAnimator>();
         private readonly Dictionary<string, List<string>> _uncoveredMotives = new Dictionary<string, List<string>>();
         private readonly HashSet<string> _askedTopics = new HashSet<string>();
+        private readonly HashSet<string> _rewardedEvidence = new HashSet<string>();
 
         private Vector3 _camBasePos;
         private Quaternion _camBaseRot;
@@ -68,7 +90,7 @@ namespace ForensicLab.Deduction
 
         private void Awake()
         {
-            Instance = this;
+            _instance = this;
             ResolveSceneReferences();
             RegisterModels();
         }
@@ -108,6 +130,10 @@ namespace ForensicLab.Deduction
             RegisterSuspectModel("suspect_elena", elenaModel);
             RegisterSuspectModel("suspect_marcus", marcusModel);
             RegisterSuspectModel("suspect_liam", liamModel);
+            foreach (var entry in extraSuspectModels)
+            {
+                if (entry != null) RegisterSuspectModel(entry.suspectId, entry.model);
+            }
         }
 
         private void RegisterSuspectModel(string suspectId, GameObject model)
@@ -262,7 +288,19 @@ namespace ForensicLab.Deduction
 
             ForensicAudioManager.Instance?.PlayUVClick();
 
-            GetBranchingResponse(sus.suspectId, topic, out string responseLine, out string motiveTag, out bool makesNervous);
+            string responseLine, motiveTag;
+            bool makesNervous;
+            if (!string.IsNullOrEmpty(sus.timeAnswer))
+            {
+                bool time = topic == InterrogationTopic.IncidentTime;
+                responseLine = time ? sus.timeAnswer : sus.placeAnswer;
+                motiveTag = time ? sus.timeMotive : sus.placeMotive;
+                makesNervous = time ? sus.timeNervous : sus.placeNervous;
+            }
+            else
+            {
+                GetBranchingResponse(sus.suspectId, topic, out responseLine, out motiveTag, out makesNervous);
+            }
 
             if (!string.IsNullOrEmpty(motiveTag))
             {
@@ -275,10 +313,26 @@ namespace ForensicLab.Deduction
             }
 
             OnDialogueUpdated?.Invoke(sus.fullName, responseLine, sus.alibiBroken);
+            GameStateManager.Instance?.SaveCase();
         }
 
-        public void AskAbout8PM() => AskBranchingQuestion(InterrogationTopic.EightPM);
-        public void AskAboutFumeHood() => AskBranchingQuestion(InterrogationTopic.FumeHood);
+        public void AskAboutIncidentTime() => AskBranchingQuestion(InterrogationTopic.IncidentTime);
+        public void AskAboutKeyLocation() => AskBranchingQuestion(InterrogationTopic.KeyLocation);
+
+        /// <summary>Button text for a question topic, worded for the active case.</summary>
+        public static string GetTopicLabel(string caseId, InterrogationTopic topic)
+        {
+            bool time = topic == InterrogationTopic.IncidentTime;
+            var c = GameStateManager.Instance?.activeCase;
+            string own = c != null && c.caseId == caseId ? (time ? c.topicTimeLabel : c.topicPlaceLabel) : null;
+            if (!string.IsNullOrEmpty(own)) return own;
+            switch (caseId)
+            {
+                case "CASE-02": return time ? "ASK ABOUT 9:00 PM" : "ASK ABOUT DECANTER";
+                case "CASE-03": return time ? "ASK ABOUT 8:15 PM" : "ASK ABOUT AIRLOCK";
+                default: return time ? "ASK ABOUT 8:00 PM" : "ASK ABOUT FUME HOOD";
+            }
+        }
 
         private static void GetBranchingResponse(
             string suspectId,
@@ -293,7 +347,7 @@ namespace ForensicLab.Deduction
             switch (suspectId)
             {
                 case "suspect_elena":
-                    if (topic == InterrogationTopic.EightPM)
+                    if (topic == InterrogationTopic.IncidentTime)
                     {
                         line = "\"Fine—Sterling confronted me at 8:00 PM about my failed catalyst assay! I walked out at 8:05 PM because I couldn't risk a grant audit, NOT at 9:00 PM!\"";
                         motiveTag = "Motive: Grant Audit & Failed Assay Cover-up";
@@ -307,7 +361,7 @@ namespace ForensicLab.Deduction
                     break;
 
                 case "suspect_marcus":
-                    if (topic == InterrogationTopic.EightPM)
+                    if (topic == InterrogationTopic.IncidentTime)
                     {
                         line = "\"At 8:00 PM I was on the loading dock—someone must've cloned my #409 badge! Look, Sterling was about to cancel my safety contract, okay? That doesn't make me a thief!\"";
                         motiveTag = "Motive: Contractor Retainer Cancellation & Debt";
@@ -322,7 +376,7 @@ namespace ForensicLab.Deduction
                     break;
 
                 case "suspect_liam":
-                    if (topic == InterrogationTopic.EightPM)
+                    if (topic == InterrogationTopic.IncidentTime)
                     {
                         line = "\"At 8:00 PM I was in the library annex, fuming because Sterling cut my name off the catalyst patent! I wanted the trials delayed, not the formula stolen.\"";
                         motiveTag = "Motive: Patent Authorship Dispute";
@@ -331,6 +385,92 @@ namespace ForensicLab.Deduction
                     {
                         line = "\"I left the warning note at 5:00 PM, but around 8:10 PM I saw someone in heavy rubber safety boots wiping down the Fume Hood threshold before slipping out.\"";
                         motiveTag = "Intel: Saw rubber safety boots at Fume Hood (8:10 PM)";
+                    }
+                    break;
+
+                case "suspect_victoria":
+                    if (topic == InterrogationTopic.IncidentTime)
+                    {
+                        line = "\"Very well, I was not in the Atrium at 9:00 PM. I was on the phone with my bank. The gala fund is empty, and I invented the 9:30 toast so the donors would never find out.\"";
+                        motiveTag = "Motive: Hiding the Bankrupt Gala Fund";
+                        makesNervous = true;
+                    }
+                    else
+                    {
+                        line = "\"Only the sommelier handles the reserve decanter. Shortly before 9:00 PM I saw Julian leave the cellar with a napkin wrapped around a bleeding finger.\"";
+                        motiveTag = "Intel: Saw Julian leave the cellar with a cut finger";
+                    }
+                    break;
+
+                case "suspect_julian":
+                    if (topic == InterrogationTopic.IncidentTime)
+                    {
+                        line = "\"I was in the kitchen at 9:00 PM, plating desserts! Yes, Lord Alistair was going to replace me after twenty years of service. I was furious, but anger is not poison!\"";
+                        motiveTag = "Motive: About to be dismissed by Lord Alistair";
+                        makesNervous = true;
+                    }
+                    else
+                    {
+                        line = "\"I never touched that decanter! And a bitter white powder would dissolve in red wine long before anyone noticed... I mean, that is what people are saying.\"";
+                        motiveTag = "Slip-up: Knew the poison was a bitter white powder";
+                        makesNervous = true;
+                    }
+                    break;
+
+                case "suspect_claire":
+                    if (topic == InterrogationTopic.IncidentTime)
+                    {
+                        line = "\"At 9:00 PM I was in the cloakroom, correcting the pledge ledger. Lord Alistair had ordered an audit for Monday, and I had moved some money without permission. That is all I was hiding!\"";
+                        motiveTag = "Motive: Fear of the Monday Charity Audit";
+                        makesNervous = true;
+                    }
+                    else
+                    {
+                        line = "\"I cared about who sat at Table 1, not what they drank. It was Julian who insisted that the reserve decanter be poured for Lord Alistair and nobody else.\"";
+                        motiveTag = "Intel: Julian reserved the decanter for Lord Alistair only";
+                    }
+                    break;
+
+                case "suspect_nadia":
+                    if (topic == InterrogationTopic.IncidentTime)
+                    {
+                        line = "\"All right, I was not at my desk at 8:15 PM. I left early and my account stayed logged in until 10:15 PM. I had stored unregistered virus samples, and an inspection would end my career.\"";
+                        motiveTag = "Motive: Hiding Unregistered Virus Samples";
+                        makesNervous = true;
+                    }
+                    else
+                    {
+                        line = "\"The airlock was opened with the manual breach lever. My scientists are never taught that procedure. Only Viktor's security team practises it.\"";
+                        motiveTag = "Intel: Only the security team knows the manual breach lever";
+                    }
+                    break;
+
+                case "suspect_viktor":
+                    if (topic == InterrogationTopic.IncidentTime)
+                    {
+                        line = "\"At 8:15 PM I was walking the outer fence, alone. Yes, the board was about to replace my whole team with a private contractor. Fifteen years of loyalty, for nothing! But I am no thief.\"";
+                        motiveTag = "Motive: Security Team About to be Replaced";
+                        makesNervous = true;
+                    }
+                    else
+                    {
+                        line = "\"I was never near the airlock. Besides, a small calcium charge only cracks the seal. The thief still had to pull the lever by hand... That is just my professional opinion.\"";
+                        motiveTag = "Slip-up: Described the calcium charge and lever in detail";
+                        makesNervous = true;
+                    }
+                    break;
+
+                case "suspect_devon":
+                    if (topic == InterrogationTopic.IncidentTime)
+                    {
+                        line = "\"At 8:15 PM I was in the cryo plant room, checking pressure gauges. I have worked double shifts for months without overtime pay. I complained about it, but I did not rob anyone!\"";
+                        motiveTag = "Motive: Unpaid Overtime Dispute";
+                    }
+                    else
+                    {
+                        line = "\"Viktor called me and wanted cryo-sensor B2 switched off for \"scheduled venting\". Later I saw him in the security bay, brushing white dust off his boots.\"";
+                        motiveTag = "Intel: Viktor asked for cryo-sensor B2 to be switched off";
+                        makesNervous = true;
                     }
                     break;
 
@@ -375,13 +515,13 @@ namespace ForensicLab.Deduction
             if (gm == null) return false;
             var ev = gm.GetEvidence(evidenceId);
             var sus = GetSuspect(activeSuspectId);
-            if (ev == null || sus == null) return false;
+            if (ev == null || sus == null || !ev.isCollected || !ev.isAnalyzed) return false;
 
             bool match = (!string.IsNullOrEmpty(ev.linkedSuspectId) && ev.linkedSuspectId == sus.suspectId);
             if (match)
             {
                 sus.alibiBroken = true;
-                gm.AddXP(150);
+                if (_rewardedEvidence.Add(ev.evidenceId)) gm.AddXP(150); // once per clue
                 DeductionBoardController.Instance?.RegisterDirectLink(ev.evidenceId, sus.suspectId, true);
                 ForensicAudioManager.Instance?.PlayEvidenceMatched();
                 ForensicAudioManager.Instance?.PlayRecoilSting();
@@ -433,10 +573,30 @@ namespace ForensicLab.Deduction
         {
             _uncoveredMotives.Clear();
             _askedTopics.Clear();
+            _rewardedEvidence.Clear();
             _zoomImpulseTimer = 0f;
             foreach (var anim in _animators.Values)
             {
                 if (anim != null) anim.ResetState();
+            }
+        }
+
+        public void WriteTo(CaseSave save)
+        {
+            save.askedTopics = new List<string>(_askedTopics);
+            save.rewardedEvidence = new List<string>(_rewardedEvidence);
+            foreach (var kv in _uncoveredMotives)
+                foreach (string tag in kv.Value) save.motives.Add($"{kv.Key}|{tag}");
+        }
+
+        public void ReadFrom(CaseSave save)
+        {
+            _askedTopics.UnionWith(save.askedTopics);
+            _rewardedEvidence.UnionWith(save.rewardedEvidence);
+            foreach (string entry in save.motives)
+            {
+                int cut = entry.IndexOf('|');
+                if (cut > 0) RecordMotive(entry.Substring(0, cut), entry.Substring(cut + 1));
             }
         }
 

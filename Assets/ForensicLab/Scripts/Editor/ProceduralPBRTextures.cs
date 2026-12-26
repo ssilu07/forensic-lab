@@ -130,17 +130,21 @@ namespace ForensicLab.Editor
             EnsureAllPBRTextureSets();
 
             var renderers = instance.GetComponentsInChildren<Renderer>(true);
-            foreach (var r in renderers)
+            foreach (var r in renderers) ApplyPBRToRenderer(r, relPath);
+        }
+
+        public static void ApplyPBRToRenderer(Renderer r, string relPath)
+        {
+            // On an instance that was already upgraded, start again from the model's own materials.
+            var source = PrefabUtility.GetCorrespondingObjectFromOriginalSource(r);
+            var origMats = source != null ? source.sharedMaterials : r.sharedMaterials;
+            if (origMats == null || origMats.Length == 0) return;
+            var newMats = new Material[origMats.Length];
+            for (int i = 0; i < origMats.Length; i++)
             {
-                var origMats = r.sharedMaterials;
-                if (origMats == null || origMats.Length == 0) continue;
-                var newMats = new Material[origMats.Length];
-                for (int i = 0; i < origMats.Length; i++)
-                {
-                    newMats[i] = GetOrCreateUpgradedMaterial(origMats[i], relPath, r.gameObject.name, i);
-                }
-                r.sharedMaterials = newMats;
+                newMats[i] = GetOrCreateUpgradedMaterial(origMats[i], relPath, r.gameObject.name, i);
             }
+            r.sharedMaterials = newMats;
         }
 
         public static Material CreateUpgradedBlockMaterial(string matName, Color baseColor, PBRSurfaceKind kind, Vector2 tiling)
@@ -179,7 +183,22 @@ namespace ForensicLab.Editor
             string matFileName = SanitizeFileName($"{glbName}__{srcName}");
             string matPath = $"{MatFolder}/{matFileName}.mat";
 
+            // Most GLBs have unnamed materials, so the material's own look is used to keep them apart.
+            // Without this every part of a model shares one file and ends up with the last part's colour.
+            // Suspects are flat-coloured characters and never get the surface textures.
+            bool isSuspect = glbName.StartsWith("Suspect_", StringComparison.Ordinal);
             PBRSurfaceKind kind = ClassifySurface(relPath, $"{objName}_{srcName}");
+            if (sourceMat != null && string.IsNullOrEmpty(sourceMat.name))
+            {
+                Color c = ExtractBaseColor(sourceMat);
+                string look = isSuspect
+                    ? ColorUtility.ToHtmlStringRGB(c)
+                    : $"{ColorUtility.ToHtmlStringRGBA(c)}_m{Mathf.RoundToInt(ExtractMetallic(sourceMat, kind) * 100f)}" +
+                      $"_s{Mathf.RoundToInt(ExtractSmoothness(sourceMat, kind) * 100f)}" +
+                      (ExtractEmission(sourceMat).maxColorComponent > 0.01f ? "_glow" : "");
+                matPath = $"{MatFolder}/{SanitizeFileName($"{glbName}__{look}")}.mat";
+            }
+
             PBRTextureSet set = sets[kind];
 
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
@@ -198,6 +217,40 @@ namespace ForensicLab.Editor
             float metallic = ExtractMetallic(sourceMat, kind);
             float smoothness = ExtractSmoothness(sourceMat, kind);
             Color emission = ExtractEmission(sourceMat);
+
+            // The surface kind is chosen per model; pick what suits this particular part of it.
+            bool glowing = emission.maxColorComponent > 0.01f;
+            bool plain = isSuspect || glowing;
+            if (!plain && baseColor.a < 0.95f)
+            {
+                kind = PBRSurfaceKind.GlassSmears;
+            }
+            else if (!plain && kind == PBRSurfaceKind.WoodCorkboard)
+            {
+                bool brown = baseColor.r > baseColor.g && baseColor.g > baseColor.b * 1.15f && metallic < 0.5f;
+                plain = !brown;
+            }
+            else if (!plain && (kind == PBRSurfaceKind.GlassSmears || kind == PBRSurfaceKind.BrushedSteel))
+            {
+                kind = PBRSurfaceKind.BrushedSteel;
+                plain = metallic < 0.5f; // painted, plastic or rubber parts
+            }
+            set = sets[kind];
+
+            if (plain)
+            {
+                mat.SetColor("_BaseColor", baseColor);
+                mat.SetFloat("_Metallic", metallic);
+                mat.SetFloat("_Smoothness", smoothness);
+                if (glowing)
+                {
+                    mat.SetColor("_EmissionColor", emission);
+                    mat.EnableKeyword("_EMISSION");
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                }
+                EditorUtility.SetDirty(mat);
+                return mat;
+            }
 
             Vector2 tiling = kind == PBRSurfaceKind.LabTiles && relPath.Contains("LabRoomShell")
                 ? new Vector2(4f, 4f)

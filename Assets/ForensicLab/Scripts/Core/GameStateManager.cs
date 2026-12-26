@@ -15,6 +15,26 @@ namespace ForensicLab.Core
     }
 
     /// <summary>
+    /// The three crime scene rooms of one case, stored under the location keys "lab4b" (main room), "vault" and "dock".
+    /// </summary>
+    [Serializable]
+    public class CaseLocationSet
+    {
+        public string caseId;
+        public GameObject mainRoot;
+        public GameObject vaultRoot;
+        public GameObject dockRoot;
+        public string mainTab;
+        public string vaultTab;
+        public string dockTab;
+        [Tooltip("Where the player should spray Luminol, used in hints: \"near ...\"")]
+        public string luminolSpot;
+
+        public GameObject GetRoot(string key) => key == "vault" ? vaultRoot : key == "dock" ? dockRoot : mainRoot;
+        public string GetTab(string key) => key == "vault" ? vaultTab : key == "dock" ? dockTab : mainTab;
+    }
+
+    /// <summary>
     /// Central State Machine, Multi-Case Campaign Manager, & Difficulty Controller for ForensicLab 3D.
     /// Manages transitions between Case Select Lobby, Crime Scene, 6-Station Lab, Interrogation, Deduction Board, and Resolution.
     /// </summary>
@@ -40,11 +60,13 @@ namespace ForensicLab.Core
         public Camera interrogationCamera;
         public Camera deductionBoardCamera;
 
-        [Header("3 Crime Scene Locations")]
+        [Header("3 Crime Scene Locations (Case 01, and any case without its own rooms)")]
         public GameObject lab4bLocationRoot;
         public GameObject vaultLocationRoot;
         public GameObject dockLocationRoot;
         public string activeLocationKey = "lab4b";
+        [Tooltip("Rooms of the other cases. Built by ForensicLab > Build Case Locations.")]
+        public List<CaseLocationSet> extraCaseLocations = new List<CaseLocationSet>();
 
         [Header("Current State")]
         public GamePhase currentPhase = GamePhase.CaseSelectLobbyState;
@@ -75,6 +97,7 @@ namespace ForensicLab.Core
         public event Action<EvidenceItemData> OnEvidenceAnalyzed;
         public event Action<LabStationType> OnLabStationChanged;
         public event Action<bool, string> OnVerdictSubmitted;
+        public event Action OnCaseResumed;
 
         private readonly Dictionary<string, EvidenceItemData> _evidenceLookup = new Dictionary<string, EvidenceItemData>();
         private readonly HashSet<string> _unlockedCaseIds = new HashSet<string> { "CASE-01" };
@@ -99,6 +122,7 @@ namespace ForensicLab.Core
                 xp += bonusXp;
                 OnXPChanged?.Invoke(xp, combo);
             }
+            SaveCase();
         }
 
         private void Awake()
@@ -109,6 +133,9 @@ namespace ForensicLab.Core
                 return;
             }
             Instance = this;
+
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = 60; // phones default to 30
 
             LoadCampaignProgress();
             EnsureCampaignCasesBuilt();
@@ -124,11 +151,10 @@ namespace ForensicLab.Core
         private void EnsureCampaignCasesBuilt()
         {
             if (campaignCases == null) campaignCases = new List<CaseDataSO>();
-            if (campaignCases.Count >= 3) return;
+            if (campaignCases.Count >= CaseDataSO.AllCaseIds.Length) return;
 
             campaignCases.Clear();
-            string[] ids = { "CASE-01", "CASE-02", "CASE-03" };
-            foreach (string id in ids)
+            foreach (string id in CaseDataSO.AllCaseIds)
             {
                 var c = ScriptableObject.CreateInstance<CaseDataSO>();
                 c.InitializeByCaseId(id);
@@ -153,6 +179,13 @@ namespace ForensicLab.Core
             {
                 if (!string.IsNullOrWhiteSpace(id)) _completedCaseIds.Add(id.Trim());
             }
+
+            // Cases added in an update open for players who had already solved the one before
+            foreach (string id in _completedCaseIds)
+            {
+                string next = CaseDataSO.GetNextCaseId(id);
+                if (next != null) _unlockedCaseIds.Add(next);
+            }
         }
 
         private void SaveCampaignProgress()
@@ -172,9 +205,7 @@ namespace ForensicLab.Core
 
         public void UnlockAllCasesForPreview()
         {
-            _unlockedCaseIds.Add("CASE-01");
-            _unlockedCaseIds.Add("CASE-02");
-            _unlockedCaseIds.Add("CASE-03");
+            _unlockedCaseIds.UnionWith(CaseDataSO.AllCaseIds);
             SaveCampaignProgress();
         }
 
@@ -196,15 +227,9 @@ namespace ForensicLab.Core
 
         public void EnsurePilotCaseLoaded()
         {
-            if (activeCase == null)
-            {
-                activeCase = ScriptableObject.CreateInstance<CaseDataSO>();
-                activeCase.InitializePilotCase01();
-            }
-            else if (activeCase.evidenceItems == null || activeCase.evidenceItems.Count == 0)
-            {
-                activeCase.InitializePilotCase01();
-            }
+            // A fresh copy: playing must never write into the case asset
+            activeCase = ScriptableObject.CreateInstance<CaseDataSO>();
+            activeCase.InitializePilotCase01();
 
             RebuildEvidenceLookup();
         }
@@ -219,7 +244,19 @@ namespace ForensicLab.Core
             }
         }
 
-        public void StartCase(string caseId, DifficultyMode mode)
+        /// <summary>Starts a case from the beginning. A save of this case is lost.</summary>
+        public void StartCase(string caseId, DifficultyMode mode) => BeginCase(caseId, mode, null);
+
+        /// <summary>Continues a saved case. Returns false if there is no usable save.</summary>
+        public bool ResumeCase(string caseId)
+        {
+            var save = CaseSave.Load(caseId);
+            if (save == null || !IsCaseUnlocked(caseId)) return false;
+            BeginCase(caseId, save.mode, save);
+            return true;
+        }
+
+        private void BeginCase(string caseId, DifficultyMode mode, CaseSave save)
         {
             if (!IsCaseUnlocked(caseId))
             {
@@ -246,25 +283,123 @@ namespace ForensicLab.Core
             quizAttemptedCount = 0;
             quizBonusXpEarned = 0;
             _completedQuizzes.Clear();
-            quizCorrectCount = 0;
-            quizAttemptedCount = 0;
-            quizBonusXpEarned = 0;
-            _completedQuizzes.Clear();
             caseStartTime = Time.realtimeSinceStartup;
+            _caseRunning = false; // nothing is saved until the case is fully set up
+            if (save != null) ApplySave(save);
 
             OnXPChanged?.Invoke(xp, combo);
             OnCaseChanged?.Invoke(activeCase);
-            ForensicLab.Deduction.InterrogationController.Instance?.ResetInterrogationState();
+            var interrogation = ForensicLab.Deduction.InterrogationController.Instance;
+            var board = ForensicLab.Deduction.DeductionBoardController.Instance;
+            interrogation?.ResetInterrogationState();
+            board?.ClearAllLinks();
             SetCrimeSceneLocation("lab4b");
-            TransitionToPhase(GamePhase.CrimeSceneExplorationState);
-            if (caseId == "CASE-01")
+
+            if (save == null)
             {
+                CaseSave.Delete(caseId);
+                TransitionToPhase(GamePhase.CrimeSceneExplorationState);
                 ForensicLab.CrimeScene.CaseBriefingIntroController.Instance?.PlayIntro();
+            }
+            else
+            {
+                interrogation?.ReadFrom(save);
+                foreach (string entry in save.links)
+                {
+                    string[] p = entry.Split('|');
+                    if (p.Length == 3) board?.RegisterDirectLink(p[0], p[1], p[2] == "1");
+                }
+                OnCaseResumed?.Invoke();
+                TransitionToPhase(GetCollectedCount() < GetTotalEvidenceCount()
+                    ? GamePhase.CrimeSceneExplorationState
+                    : GamePhase.ForensicLabState);
+            }
+            _caseRunning = true;
+        }
+
+        // ------------------------------------------------------------------ Saving a case in progress
+
+        private bool _caseRunning;
+        private float _pausedAt = -1f;
+
+        /// <summary>Stores the case in progress. Called after every step that counts.</summary>
+        public void SaveCase()
+        {
+            if (!_caseRunning || activeCase == null) return;
+            var interrogation = ForensicLab.Deduction.InterrogationController.Instance;
+            bool started = GetCollectedCount() > 0 || (interrogation != null && interrogation.HasUncoveredAnyMotive());
+            if (!started) return;
+
+            var save = new CaseSave
+            {
+                caseId = activeCase.caseId, mode = difficultyMode, xp = xp, combo = combo,
+                wrongAccusations = wrongAccusationPenalties, wrongGuesses = wrongGuessPenalties, hints = hintsUsed,
+                quizCorrect = quizCorrectCount, quizAttempted = quizAttemptedCount, quizBonusXp = quizBonusXpEarned,
+                elapsedSeconds = (_pausedAt >= 0f ? _pausedAt : Time.realtimeSinceStartup) - caseStartTime,
+                quizzes = new List<string>(_completedQuizzes)
+            };
+            foreach (var item in activeCase.evidenceItems)
+            {
+                if (item.isCollected) save.collected.Add(item.evidenceId);
+                if (item.isAnalyzed) save.analyzed.Add($"{item.evidenceId}|{item.linkedSuspectId}");
+            }
+            foreach (var s in activeCase.suspects)
+                if (s.alibiBroken) save.brokenAlibis.Add(s.suspectId);
+
+            interrogation?.WriteTo(save);
+            var board = ForensicLab.Deduction.DeductionBoardController.Instance;
+            if (board != null)
+                foreach (var link in board.activeLinks)
+                    save.links.Add($"{link.evidenceId}|{link.suspectId}|{(link.isScientificallyValid ? 1 : 0)}");
+            save.Store();
+        }
+
+        private void ApplySave(CaseSave save)
+        {
+            xp = save.xp;
+            combo = Mathf.Max(1, save.combo);
+            wrongAccusationPenalties = save.wrongAccusations;
+            wrongGuessPenalties = save.wrongGuesses;
+            hintsUsed = save.hints;
+            quizCorrectCount = save.quizCorrect;
+            quizAttemptedCount = save.quizAttempted;
+            quizBonusXpEarned = save.quizBonusXp;
+            _completedQuizzes.UnionWith(save.quizzes);
+            caseStartTime = Time.realtimeSinceStartup - Mathf.Max(0f, save.elapsedSeconds);
+
+            foreach (string id in save.collected)
+                if (_evidenceLookup.TryGetValue(id, out var item)) item.isCollected = true;
+            foreach (string entry in save.analyzed)
+            {
+                string[] p = entry.Split('|');
+                if (!_evidenceLookup.TryGetValue(p[0], out var item)) continue;
+                item.isAnalyzed = true;
+                if (p.Length > 1 && p[1].Length > 0) item.linkedSuspectId = p[1];
+            }
+            foreach (var s in activeCase.suspects)
+                s.alibiBroken = save.brokenAlibis.Contains(s.suspectId);
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+            {
+                _pausedAt = Time.realtimeSinceStartup;
+                SaveCase();
+            }
+            else if (_pausedAt >= 0f)
+            {
+                caseStartTime += Time.realtimeSinceStartup - _pausedAt; // time in the background does not count
+                _pausedAt = -1f;
             }
         }
 
+        private void OnApplicationQuit() => SaveCase();
+
         public void OpenCaseSelectLobby()
         {
+            SaveCase();
+            _caseRunning = false;
             TransitionToPhase(GamePhase.CaseSelectLobbyState);
         }
 
@@ -332,24 +467,42 @@ namespace ForensicLab.Core
             if (item.isCollected) return false;
 
             item.isCollected = true;
+            if (item.noLabNeeded) item.isAnalyzed = true;
             ForensicAudioManager.Instance?.PlayEvidenceTagged();
             OnEvidenceCollected?.Invoke(item);
+            SaveCase();
             return true;
+        }
+
+        /// <summary>A lab test only counts for a clue that was tagged at the crime scene.</summary>
+        public bool IsReadyForLab(string evidenceId, out string message)
+        {
+            message = null;
+            if (!_evidenceLookup.TryGetValue(evidenceId, out var item) || item.isCollected) return true;
+            message = $"Nothing to test yet! Tag \"{item.title}\" at the crime scene first ({item.locationName}).";
+            return false;
         }
 
         public bool CompleteEvidenceAnalysis(string evidenceId, string linkedSuspectId = null)
         {
             if (!_evidenceLookup.TryGetValue(evidenceId, out var item)) return false;
 
-            if (!item.isCollected) item.isCollected = true;
+            if (!item.isCollected) return false;
+            bool firstTime = !item.isAnalyzed;
             item.isAnalyzed = true;
             if (!string.IsNullOrEmpty(linkedSuspectId))
             {
                 item.linkedSuspectId = linkedSuspectId;
             }
 
+            if (firstTime)
+            {
+                xp += 50;
+                OnXPChanged?.Invoke(xp, combo);
+            }
             ForensicAudioManager.Instance?.PlayEvidenceMatched();
             OnEvidenceAnalyzed?.Invoke(item);
+            SaveCase();
             return true;
         }
 
@@ -403,6 +556,7 @@ namespace ForensicLab.Core
                 xp = Mathf.Max(0, xp - 50);
                 OnXPChanged?.Invoke(xp, combo);
             }
+            SaveCase();
             ForensicAudioManager.Instance?.PlayPenalty();
             OnVerdictSubmitted?.Invoke(false, "Insufficient or contradictory scientific proof! Review your lab findings.");
         }
@@ -412,8 +566,10 @@ namespace ForensicLab.Core
             if (activeCase != null)
             {
                 _completedCaseIds.Add(activeCase.caseId);
-                if (activeCase.caseId == "CASE-01") _unlockedCaseIds.Add("CASE-02");
-                else if (activeCase.caseId == "CASE-02") _unlockedCaseIds.Add("CASE-03");
+                string next = CaseDataSO.GetNextCaseId(activeCase.caseId);
+                if (next != null) _unlockedCaseIds.Add(next);
+                _caseRunning = false;
+                CaseSave.Delete(activeCase.caseId);
                 SaveCampaignProgress();
             }
 
@@ -434,10 +590,34 @@ namespace ForensicLab.Core
         public void SetCrimeSceneLocation(string locationKey)
         {
             activeLocationKey = locationKey;
-            if (lab4bLocationRoot != null) lab4bLocationRoot.SetActive(locationKey == "lab4b");
-            if (vaultLocationRoot != null) vaultLocationRoot.SetActive(locationKey == "vault");
-            if (dockLocationRoot != null) dockLocationRoot.SetActive(locationKey == "dock");
+            GameObject current = ActiveLocationRoot;
+            foreach (var room in new[] { lab4bLocationRoot, vaultLocationRoot, dockLocationRoot })
+                if (room != null) room.SetActive(room == current);
+            foreach (var set in extraCaseLocations)
+                foreach (var room in new[] { set.mainRoot, set.vaultRoot, set.dockRoot })
+                    if (room != null) room.SetActive(room == current);
             OnLocationChanged?.Invoke(locationKey);
+        }
+
+        /// <summary>The room the player is in: the active case's own room, or Case 01's if the case has none.</summary>
+        public GameObject ActiveLocationRoot => ActiveLocations.GetRoot(activeLocationKey);
+
+        public CaseLocationSet ActiveLocations
+        {
+            get
+            {
+                string id = activeCase != null ? activeCase.caseId : null;
+                foreach (var set in extraCaseLocations)
+                    if (set.caseId == id && set.mainRoot != null) return set;
+
+                return new CaseLocationSet
+                {
+                    caseId = "CASE-01",
+                    mainRoot = lab4bLocationRoot, vaultRoot = vaultLocationRoot, dockRoot = dockLocationRoot,
+                    mainTab = "LAB 4B", vaultTab = "COLD VAULT", dockTab = "LOADING DOCK",
+                    luminolSpot = "the Fume Hood"
+                };
+            }
         }
 
         public void AddXP(int basePts)

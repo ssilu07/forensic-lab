@@ -49,6 +49,7 @@ namespace ForensicLab.LabStations
         private Vector2 _lastBrushUv = new Vector2(-1f, -1f);
         private float _lastAudioTime = -10f;
         private float _fallbackReveal = 0f;
+        private Color[] _initialMarkerColors;
 
         private static readonly int MainTexProp = Shader.PropertyToID("_MainTex");
         private static readonly int MaskTexProp = Shader.PropertyToID("_MaskTex");
@@ -62,7 +63,63 @@ namespace ForensicLab.LabStations
             AttachWorldLabels();
             Setup3DInteractions();
             UpdateDustVisual();
+            CaptureMarkerColors();
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.OnCaseChanged += _ => ResetForNewCase();
+            }
             OnGuideStateChanged?.Invoke();
+        }
+
+        private void CaptureMarkerColors()
+        {
+            if (minutiaeMarkers == null) return;
+            _initialMarkerColors = new Color[minutiaeMarkers.Length];
+            for (int i = 0; i < minutiaeMarkers.Length; i++)
+            {
+                var r = minutiaeMarkers[i] != null ? minutiaeMarkers[i].GetComponent<Renderer>() : null;
+                if (r != null) _initialMarkerColors[i] = r.material.color;
+            }
+        }
+
+        private void ResetForNewCase()
+        {
+            StopAllCoroutines();
+            if (_tapeStripObj != null)
+            {
+                _tapeStripObj.SetActive(false);
+                _tapeStripObj.transform.localRotation = Quaternion.identity;
+            }
+
+            dustRevealProgress = 0f;
+            _fallbackReveal = 0f;
+            tapeLifted = false;
+            afisSubmitted = false;
+            _coveredCells = 0;
+            _lastBrushUv = new Vector2(-1f, -1f);
+            if (_coverageGrid != null) Array.Clear(_coverageGrid, 0, _coverageGrid.Length);
+            ClearMask();
+            UpdateDustVisual();
+
+            Array.Clear(minutiaeAligned, 0, minutiaeAligned.Length);
+            if (minutiaeMarkers != null && _initialMarkerColors != null)
+            {
+                for (int i = 0; i < minutiaeMarkers.Length; i++)
+                {
+                    var r = minutiaeMarkers[i] != null ? minutiaeMarkers[i].GetComponent<Renderer>() : null;
+                    if (r != null) r.material.color = _initialMarkerColors[i];
+                }
+            }
+            OnGuideStateChanged?.Invoke();
+        }
+
+        private void ClearMask()
+        {
+            if (_maskRT == null) return;
+            var prev = RenderTexture.active;
+            RenderTexture.active = _maskRT;
+            GL.Clear(true, true, Color.black);
+            RenderTexture.active = prev;
         }
 
         private void AutoBindReferences()
@@ -150,11 +207,7 @@ namespace ForensicLab.LabStations
                 wrapMode = TextureWrapMode.Clamp
             };
             _maskRT.Create();
-
-            var prev = RenderTexture.active;
-            RenderTexture.active = _maskRT;
-            GL.Clear(true, true, Color.black);
-            RenderTexture.active = prev;
+            ClearMask();
 
             _fingerprintTex = GenerateProceduralFingerprintTexture(256);
             _brushStampTex = GenerateSoftBrushTexture(64);
@@ -437,6 +490,13 @@ namespace ForensicLab.LabStations
 
         public bool SubmitAfisMatch(string suspectId)
         {
+            if (GameStateManager.Instance != null && !GameStateManager.Instance.IsReadyForLab("ev_fingerprint_beaker", out string notReady))
+            {
+                ForensicAudioManager.Instance?.PlayPenalty();
+                OnStationFeedback?.Invoke(notReady);
+                return false;
+            }
+
             if (!tapeLifted || !minutiaeAligned[0] || !minutiaeAligned[1] || !minutiaeAligned[2])
             {
                 OnStationFeedback?.Invoke("Align all 3 Minutiae (Bifurcation, Ridge Ending, Loop) before running AFIS match!");

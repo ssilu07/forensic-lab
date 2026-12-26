@@ -6,6 +6,7 @@ using ForensicLab.Deduction;
 using ForensicLab.LabStations;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace ForensicLab.UI
@@ -53,6 +54,7 @@ namespace ForensicLab.UI
         private RectTransform _topBarRow2;
         private HorizontalLayoutGroup _topBarRow2Hlg;
         private Button _lobbyButton;
+        private Button _soundButton;
         private Text _lobbyButtonLabel;
         private LayoutElement _lobbyLayout;
         private LayoutElement _titleLayout;
@@ -91,6 +93,9 @@ namespace ForensicLab.UI
 
         // Case Select Lobby UI
         private Transform _lobbyCaseGrid;
+        private ScrollRect _lobbyScroll;
+        private string _restartArmedCaseId;
+        private const float LobbyCardWidth = 520f;
         private Button _guidedModeBtn;
         private Button _proModeBtn;
         private Text _lobbyModeDescText;
@@ -130,6 +135,8 @@ namespace ForensicLab.UI
         private RectTransform _interrogateChoicesContent;
         private Button _togglePresentEvidenceBtn;
         private Text _togglePresentEvidenceLabel;
+        private Text _askTimeLabel;
+        private Text _askLocationLabel;
         private GameObject _confrontSectionGo;
         private LayoutElement _confrontSectionLayout;
         private ScrollRect _confrontScrollRect;
@@ -228,6 +235,7 @@ namespace ForensicLab.UI
         private Text[] _quizOptionLabels;
         private Text _quizFeedbackText;
         private Button _quizContinueButton;
+        private Button _nextCaseButton;
         private StemQuizQuestion _activeQuiz;
         private bool _quizAnswered = false;
 
@@ -252,6 +260,9 @@ namespace ForensicLab.UI
         private Text _labFeedbackText;
         private Text _chromReadoutText;
         private Text _mathReadoutText;
+        private Slider _rulerSlider;
+        private Slider _spatterWidthSlider;
+        private Slider _spatterLengthSlider;
 
         // Adaptive Portrait/Landscape Lab UI State
         private enum LabSheetState { Collapsed, Half, Expanded }
@@ -366,6 +377,101 @@ namespace ForensicLab.UI
             }
 
             UpdateMissionLogAnimation();
+            if (_backPressed)
+            {
+                _backPressed = false;
+                HandleBack();
+            }
+        }
+
+        private InputAction _backAction;
+        private bool _backPressed;
+
+        // Android can send the back press and its release within one frame, which
+        // wasPressedThisFrame does not see. An action is called for every press.
+        private void OnEnable()
+        {
+            if (_backAction == null)
+            {
+                _backAction = new InputAction("Back", InputActionType.Button, "<Keyboard>/escape");
+                _backAction.performed += _ => _backPressed = true;
+            }
+            _backAction.Enable();
+        }
+
+        private void OnDisable() => _backAction?.Disable();
+
+        private float _quitArmedUntil = -1f;
+
+        /// <summary>The Android back button (Escape on a keyboard): closes what is on top, otherwise goes one step back.</summary>
+        public void HandleBack()
+        {
+            var gm = GameStateManager.Instance;
+            if (gm == null) return;
+
+            if (_isBriefingIntroActive) { CaseBriefingIntroController.Instance?.SkipIntro(); return; }
+            if (_popQuizModal != null && _popQuizModal.activeSelf)
+            {
+                if (_quizAnswered) CloseModal(_popQuizModal); // an open question has to be answered first
+                return;
+            }
+            if (_handbookModal != null && _handbookModal.activeSelf) { CloseModal(_handbookModal); return; }
+            if (_evidenceBagModal != null && _evidenceBagModal.activeSelf) { CloseModal(_evidenceBagModal); return; }
+            if (_inspectModal != null && _inspectModal.activeSelf) { ItemInspectionController.Instance?.CloseInspection(); return; }
+
+            switch (gm.currentPhase)
+            {
+                case GamePhase.CaseSelectLobbyState:
+                    if (Time.realtimeSinceStartup < _quitArmedUntil)
+                    {
+                        _quitArmedUntil = -1f;
+                        LeaveApp();
+                        return;
+                    }
+                    _quitArmedUntil = Time.realtimeSinceStartup + 3f;
+                    ShowGamePrompt("LEAVE FORENSICLAB?", "Press back again to close the app. Your progress is saved.", _accentAmber, 3f);
+                    break;
+                case GamePhase.CrimeSceneExplorationState:
+                case GamePhase.CaseResolutionState:
+                    gm.OpenCaseSelectLobby();
+                    break;
+                default:
+                    gm.TransitionToPhase(GamePhase.CrimeSceneExplorationState);
+                    break;
+            }
+        }
+
+        // Application.Quit can freeze on the last frame on Android, so the app goes to
+        // the background there, as Android itself does with the back button.
+        private static void LeaveApp()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                activity.Call<bool>("moveTaskToBack", true);
+#else
+            Application.Quit();
+#endif
+        }
+
+        private readonly List<Text> _soundLabels = new List<Text>();
+
+        private Button CreateSoundButton(Transform parent, int fontSize)
+        {
+            var btn = CreateButton(parent, "SoundBtn", "", new Color(0.16f, 0.24f, 0.36f, 0.96f), _accentCyan, () =>
+            {
+                ForensicAudioManager.IsMuted = !ForensicAudioManager.IsMuted;
+                RefreshSoundLabels();
+            }, fontSize);
+            _soundLabels.Add(btn.GetComponentInChildren<Text>());
+            RefreshSoundLabels();
+            return btn;
+        }
+
+        private void RefreshSoundLabels()
+        {
+            foreach (var label in _soundLabels)
+                if (label != null) label.text = ForensicAudioManager.IsMuted ? "SOUND: OFF" : "SOUND: ON";
         }
 
         private void AutoFindControllers()
@@ -441,6 +547,7 @@ namespace ForensicLab.UI
                 chromatographyStation.OnGuideStateChanged += RefreshLabGuideUI;
                 chromatographyStation.OnRulerMeasured += (dPigment, dSolvent, rf) =>
                 {
+                    if (_rulerSlider != null) _rulerSlider.SetValueWithoutNotify(dPigment);
                     if (_chromReadoutText != null)
                         _chromReadoutText.text = $"2. Caliper D_pigment: {dPigment:F2} cm | D_solvent: {dSolvent:F2} cm | Rf = {rf:F2}";
                 };
@@ -686,13 +793,19 @@ namespace ForensicLab.UI
             _handbookLayout = _handbookButton.gameObject.AddComponent<LayoutElement>();
             _handbookLayout.minHeight = 48f;
 
+            _soundButton = CreateSoundButton(_topBarRow1, 17);
+            var soundLayout = _soundButton.gameObject.AddComponent<LayoutElement>();
+            soundLayout.minWidth = 96f;
+            soundLayout.preferredWidth = 112f;
+            soundLayout.minHeight = 48f;
+
             // Status Toast Banner (strictly below TopBar in both Portrait & Landscape)
             _statusBannerObj = CreateGlassPanel(_hudRoot, "StatusBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
             _statusBannerRect = _statusBannerObj.GetComponent<RectTransform>();
             _statusBannerRect.pivot = new Vector2(0.5f, 1f);
             string initialExploreHint = IsMobileOrTouchDevice()
-                ? "Explore Lab 4B: Swipe to Look, Tap Clues to Inspect 3D!"
-                : "Explore Lab 4B: Right-Drag to Look, WASD to Move, Click Clues to Inspect 3D!";
+                ? "Explore the Crime Scene: Swipe to Look, Tap Clues to Inspect 3D!"
+                : "Explore the Crime Scene: Right-Drag to Look, WASD to Move, Click Clues to Inspect 3D!";
             _statusBannerText = CreateText(_statusBannerObj.transform, "StatusText", initialExploreHint, 18, FontStyle.Bold, new Color(0.90f, 0.96f, 1f), TextAnchor.MiddleCenter);
             _statusBannerText.resizeTextForBestFit = true;
             _statusBannerText.resizeTextMinSize = 13;
@@ -821,6 +934,7 @@ namespace ForensicLab.UI
                     }
                 }
                 if (_handbookButton != null) _handbookButton.transform.SetAsLastSibling();
+                if (_soundButton != null) _soundButton.transform.SetAsLastSibling();
 
                 // Position Status Toast Banner strictly below the single-row Landscape header
                 if (_statusBannerRect != null)
@@ -837,6 +951,14 @@ namespace ForensicLab.UI
             LayoutRebuilder.ForceRebuildLayoutImmediate(_topBarRect);
             ApplyEllipsizedTitle();
             UpdateHeaderAndBannerVisibility();
+        }
+
+        /// <summary>Popups that belong to a case must not stay open when the player leaves it.</summary>
+        private void HideCasePopups()
+        {
+            foreach (var popup in new[] { _popQuizModal, _evidenceBagModal, _handbookModal, _gamePromptToast })
+                if (popup != null) popup.SetActive(false);
+            ItemInspectionController.Instance?.CloseInspection();
         }
 
         private void ApplyEllipsizedTitle()
@@ -879,7 +1001,8 @@ namespace ForensicLab.UI
                 }
             }
 
-            _caseTitleText.text = source.Substring(0, best).TrimEnd() + "...";
+            int colon = source.IndexOf(':'); // "CASE-05" says more than "CASE-05: T..."
+            _caseTitleText.text = colon > 0 && best < colon + 8 ? source.Substring(0, colon) : source.Substring(0, best).TrimEnd() + "...";
         }
 
         private void UpdateHeaderAndBannerVisibility()
@@ -1036,7 +1159,7 @@ namespace ForensicLab.UI
             _crimeSceneSafeArea = safeGo.GetComponent<RectTransform>();
             SetRect(_crimeSceneSafeArea, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-            // 1. Room Switcher Bar ("LAB 4B", "COLD VAULT", "LOADING DOCK")
+            // 1. Room Switcher Bar (the labels follow the active case, see RefreshLocationTabs)
             // Horizontal ScrollRect + auto-sized 1-line pill buttons inside Safe Area
             var locBar = CreateGlassPanel(_crimeSceneSafeArea, "LocationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 66f));
             _locationBarRect = locBar.GetComponent<RectTransform>();
@@ -1058,7 +1181,7 @@ namespace ForensicLab.UI
                     () =>
                     {
                         GameStateManager.Instance?.SetCrimeSceneLocation(entry.key);
-                        SetStatusBanner($"Entered {entry.label}. Tap clues to inspect!");
+                        SetStatusBanner($"Entered {_locationButtonLabels[entry.key].text}. Tap clues to inspect!");
                     },
                     fontSize: 22,
                     minWidth: 132f,
@@ -1242,6 +1365,15 @@ namespace ForensicLab.UI
             return btn;
         }
 
+        private void RefreshLocationTabs()
+        {
+            var gm = GameStateManager.Instance;
+            if (gm == null) return;
+            var rooms = gm.ActiveLocations;
+            foreach (var kv in _locationButtonLabels)
+                if (kv.Value != null) kv.Value.text = rooms.GetTab(kv.Key);
+        }
+
         private void OnCrimeSceneLocationChanged(string locKey)
         {
             if (string.IsNullOrEmpty(locKey)) locKey = "lab4b";
@@ -1359,7 +1491,7 @@ namespace ForensicLab.UI
             else
             {
                 // Landscape: Room Switcher on left below TopBar, StatusBanner to its right
-                float locBarWidth = 600f;
+                float locBarWidth = 740f; // fits the three tabs of every case
                 if (_locationBarRect != null)
                 {
                     _locationBarRect.anchorMin = new Vector2(0f, 1f);
@@ -1586,21 +1718,21 @@ namespace ForensicLab.UI
             AddLayoutElement(choicesBar, minHeight: 72f, preferredHeight: 74f);
             _interrogateChoicesScrollRect = CreateHorizontalScrollStrip(choicesBar.transform, "DialogueChoicesScroll", spacing: 12f, padLeft: 8, padRight: 8, padTop: 6, padBottom: 6, out _interrogateChoicesContent);
 
-            CreateSingleLinePillButton(_interrogateChoicesContent, "Ask_8PM", "ASK ABOUT 8:00 PM", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
+            CreateSingleLinePillButton(_interrogateChoicesContent, "Ask_IncidentTime", "ASK ABOUT 8:00 PM", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
             {
                 _presentEvidenceOpen = false;
-                InterrogationController.Instance?.AskAbout8PM();
+                InterrogationController.Instance?.AskAboutIncidentTime();
                 RefreshInterrogationMotiveLabel();
                 RefreshInterrogationButtons();
-            }, fontSize: 20, minWidth: 230f, minHeight: 58f, padX: 22, isTabButton: false, out _);
+            }, fontSize: 20, minWidth: 230f, minHeight: 58f, padX: 22, isTabButton: false, out _askTimeLabel);
 
-            CreateSingleLinePillButton(_interrogateChoicesContent, "Ask_FumeHood", "ASK ABOUT FUME HOOD", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
+            CreateSingleLinePillButton(_interrogateChoicesContent, "Ask_KeyLocation", "ASK ABOUT FUME HOOD", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
             {
                 _presentEvidenceOpen = false;
-                InterrogationController.Instance?.AskAboutFumeHood();
+                InterrogationController.Instance?.AskAboutKeyLocation();
                 RefreshInterrogationMotiveLabel();
                 RefreshInterrogationButtons();
-            }, fontSize: 20, minWidth: 250f, minHeight: 58f, padX: 22, isTabButton: false, out _);
+            }, fontSize: 20, minWidth: 250f, minHeight: 58f, padX: 22, isTabButton: false, out _askLocationLabel);
 
             _togglePresentEvidenceBtn = CreateSingleLinePillButton(_interrogateChoicesContent, "Toggle_PresentEvidence", "PRESENT EVIDENCE ▸", new Color(0.46f, 0.26f, 0.06f), _accentAmber, () =>
             {
@@ -1708,6 +1840,10 @@ namespace ForensicLab.UI
             if (_interrogateSuspectContent == null || GameStateManager.Instance?.activeCase == null) return;
             foreach (Transform c in _interrogateSuspectContent) Destroy(c.gameObject);
             _interrogateSuspectButtons.Clear();
+
+            string caseId = GameStateManager.Instance.activeCase.caseId;
+            if (_askTimeLabel != null) _askTimeLabel.text = InterrogationController.GetTopicLabel(caseId, InterrogationTopic.IncidentTime);
+            if (_askLocationLabel != null) _askLocationLabel.text = InterrogationController.GetTopicLabel(caseId, InterrogationTopic.KeyLocation);
 
             var suspects = GameStateManager.Instance.activeCase.suspects;
             string activeId = InterrogationController.Instance != null ? InterrogationController.Instance.activeSuspectId : string.Empty;
@@ -2229,6 +2365,7 @@ namespace ForensicLab.UI
                 if (chromatographyStation != null && _chromReadoutText != null)
                     _chromReadoutText.text = $"2. Ruler D_pigment: {val:F2} cm | D_solvent: {chromatographyStation.currentSolventCm:F2} cm | Rf = {chromatographyStation.GetCalculatedRf():F2}";
             });
+            _rulerSlider = slider;
             AddLayoutElement(slider.gameObject, minHeight: 54f, preferredHeight: 56f);
 
             _chromInfoText = CreateText(p.transform, "Info", "Crime Note Rf Profile: Cyan 0.82 | Magenta 0.56 | Yellow 0.34 | Black 0.14\n3. Select Matching Suspect Pen:", 20, FontStyle.Normal, new Color(0.85f, 0.92f, 1f), TextAnchor.MiddleLeft);
@@ -2297,12 +2434,15 @@ namespace ForensicLab.UI
             lbl.resizeTextForBestFit = false;
             AddLayoutElement(lbl.gameObject, minHeight: 46f);
 
-            var types = new (string label, BloodTypeEnum val)[] { ("O-", BloodTypeEnum.O_Negative), ("O+", BloodTypeEnum.O_Positive), ("A+", BloodTypeEnum.A_Positive), ("AB-", BloodTypeEnum.AB_Negative), ("AB+", BloodTypeEnum.AB_Positive) };
-            var btRow = CreateRow(p.transform, "BloodTypeRow", 58f, 8f);
+            // All 8 ABO/Rh types, so every case's answer is selectable (Case 03 is A-)
+            var types = (BloodTypeEnum[])System.Enum.GetValues(typeof(BloodTypeEnum));
+            var btRowA = CreateRow(p.transform, "BloodTypeRowA", 58f, 8f);
+            var btRowB = CreateRow(p.transform, "BloodTypeRowB", 58f, 8f);
             for (int i = 0; i < types.Length; i++)
             {
                 var t = types[i];
-                CreateButton(btRow.transform, $"BT_{i}", t.label, new Color(0.16f, 0.22f, 0.32f), Color.white, () => bloodTypingStation?.SubmitBloodTypeDeduction(t.val), 22);
+                var btRow = i < 4 ? btRowA : btRowB;
+                CreateButton(btRow.transform, $"BT_{i}", FormatBloodType(t), new Color(0.16f, 0.22f, 0.32f), Color.white, () => bloodTypingStation?.SubmitBloodTypeDeduction(t), 22);
             }
         }
 
@@ -2318,14 +2458,16 @@ namespace ForensicLab.UI
             wLbl.resizeTextForBestFit = false;
             AddLayoutElement(wLbl.gameObject, minHeight: 26f);
 
-            var wSlider = CreateSlider(p.transform, "WSlider", 4.0f, 22.0f, 11.5f, val => { mathCalculator?.SetSpatterWidth(val); UpdateMathReadout(); });
+            var wSlider = CreateSlider(p.transform, "WSlider", 4.0f, 22.0f, ForensicMathCalculator.StartWidthMm, val => { mathCalculator?.SetSpatterWidth(val); UpdateMathReadout(); });
+            _spatterWidthSlider = wSlider;
             AddLayoutElement(wSlider.gameObject, minHeight: 54f, preferredHeight: 56f);
 
             var lLbl = CreateText(p.transform, "LLbl", "Spatter Length (L mm):", 19, FontStyle.Bold, new Color(0.80f, 0.92f, 1f), TextAnchor.MiddleLeft);
             lLbl.resizeTextForBestFit = false;
             AddLayoutElement(lLbl.gameObject, minHeight: 26f);
 
-            var lSlider = CreateSlider(p.transform, "LSlider", 10.0f, 35.0f, 23.0f, val => { mathCalculator?.SetSpatterLength(val); UpdateMathReadout(); });
+            var lSlider = CreateSlider(p.transform, "LSlider", 10.0f, 35.0f, ForensicMathCalculator.StartLengthMm, val => { mathCalculator?.SetSpatterLength(val); UpdateMathReadout(); });
+            _spatterLengthSlider = lSlider;
             AddLayoutElement(lSlider.gameObject, minHeight: 54f, preferredHeight: 56f);
 
             // Live Visual Timeline Clock (6:00 PM -> 12:00 AM) showing Newton's Law of Cooling
@@ -2356,6 +2498,8 @@ namespace ForensicLab.UI
         private void UpdateMathReadout()
         {
             if (mathCalculator == null || _mathReadoutText == null) return;
+            if (_spatterWidthSlider != null) _spatterWidthSlider.SetValueWithoutNotify(mathCalculator.measuredWidthMm);
+            if (_spatterLengthSlider != null) _spatterLengthSlider.SetValueWithoutNotify(mathCalculator.measuredLengthMm);
             var mp = GameStateManager.Instance?.activeCase?.mathParams;
             float targetW = mp != null ? mp.spatterWidthMm : 11.5f;
             float targetL = mp != null ? mp.spatterLengthMm : 23.0f;
@@ -2371,7 +2515,7 @@ namespace ForensicLab.UI
 
             if (_mathTimelineLabel != null)
             {
-                _mathTimelineLabel.text = $"TIMELINE: 6:00 PM  ->  ATTACK ~{incidentTime}  ->  FOUND 11:30 PM";
+                _mathTimelineLabel.text = $"TIMELINE: 6:00 PM  ->  ATTACK ~{incidentTime}  ->  FOUND {ForensicMathCalculator.FormatHour24(mathCalculator.discoveryHour24)}";
             }
             if (_mathTimelineMarker != null)
             {
@@ -3664,7 +3808,7 @@ namespace ForensicLab.UI
             if (_popQuizModal == null || GameStateManager.Instance == null) return;
             if (GameStateManager.Instance.HasCompletedQuiz(evidenceId)) return;
 
-            var quiz = StemCurriculumData.GetStationQuiz(evidenceId);
+            var quiz = StemCaseQuizzes.Get(GameStateManager.Instance.activeCase?.caseId, evidenceId);
             if (quiz == null) return;
 
             _activeQuiz = quiz;
@@ -3945,9 +4089,11 @@ namespace ForensicLab.UI
             _resolutionSummaryText = CreateText(content.transform, "SummaryText", "", 20, FontStyle.Normal, new Color(0.92f, 0.96f, 1f), TextAnchor.UpperLeft);
             var summaryFitter = _resolutionSummaryText.gameObject.AddComponent<ContentSizeFitter>();
             summaryFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            // Shadow and outline multiply the letters of this long text past Unity's limit of 65,000 vertices
+            foreach (var effect in _resolutionSummaryText.GetComponents<Shadow>()) DestroyImmediate(effect);
 
             var copyBtn = CreateButton(_resolutionPanel.transform, "CopyReportBtn", "COPY LAB REPORT", new Color(0.14f, 0.34f, 0.48f), _accentCyan, CopyLabReportToClipboard, 22);
-            SetRect(copyBtn.GetComponent<RectTransform>(), new Vector2(0.06f, 0.03f), new Vector2(0.34f, 0.12f), Vector2.zero, Vector2.zero);
+            SetRect(copyBtn.GetComponent<RectTransform>(), new Vector2(0.03f, 0.03f), new Vector2(0.255f, 0.12f), Vector2.zero, Vector2.zero);
             _copyReportBtnLabel = copyBtn.GetComponentInChildren<Text>();
 
             var replayBtn = CreateButton(_resolutionPanel.transform, "ReplayBtn", "REPLAY CASE", new Color(0.12f, 0.45f, 0.32f), Color.white, () =>
@@ -3955,14 +4101,22 @@ namespace ForensicLab.UI
                 DeductionBoardController.Instance?.ClearAllLinks();
                 GameStateManager.Instance?.RestartCase();
             }, 22);
-            SetRect(replayBtn.GetComponent<RectTransform>(), new Vector2(0.36f, 0.03f), new Vector2(0.64f, 0.12f), Vector2.zero, Vector2.zero);
+            SetRect(replayBtn.GetComponent<RectTransform>(), new Vector2(0.265f, 0.03f), new Vector2(0.49f, 0.12f), Vector2.zero, Vector2.zero);
 
             var lobbyBtn = CreateButton(_resolutionPanel.transform, "ResLobbyBtn", "CASE SELECT LOBBY", new Color(0.16f, 0.26f, 0.46f), _accentAmber, () =>
             {
                 DeductionBoardController.Instance?.ClearAllLinks();
                 GameStateManager.Instance?.OpenCaseSelectLobby();
             }, 22);
-            SetRect(lobbyBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 0.03f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero);
+            SetRect(lobbyBtn.GetComponent<RectTransform>(), new Vector2(0.50f, 0.03f), new Vector2(0.725f, 0.12f), Vector2.zero, Vector2.zero);
+
+            _nextCaseButton = CreateButton(_resolutionPanel.transform, "NextCaseBtn", "NEXT CASE >", new Color(0.50f, 0.34f, 0.06f), Color.white, () =>
+            {
+                var gm = GameStateManager.Instance;
+                string next = gm != null ? CaseDataSO.GetNextCaseId(gm.activeCase.caseId) : null;
+                if (next != null) gm.StartCase(next, gm.difficultyMode);
+            }, 22);
+            SetRect(_nextCaseButton.GetComponent<RectTransform>(), new Vector2(0.735f, 0.03f), new Vector2(0.97f, 0.12f), Vector2.zero, Vector2.zero);
 
             var confObj = new GameObject("ConfettiContainer", typeof(RectTransform));
             confObj.transform.SetParent(_resolutionPanel.transform, false);
@@ -3978,6 +4132,7 @@ namespace ForensicLab.UI
 
             OpenModal(_resolutionPanel);
             var gm = GameStateManager.Instance;
+            if (_nextCaseButton != null) _nextCaseButton.gameObject.SetActive(gm != null && CaseDataSO.GetNextCaseId(gm.activeCase.caseId) != null);
             float score = gm != null ? gm.ComputeAccuracyScore() : 100f;
             int xp = gm != null ? gm.xp : 0;
             int quizCorrect = gm != null ? gm.quizCorrectCount : 0;
@@ -3998,6 +4153,18 @@ namespace ForensicLab.UI
             if (_confettiCoroutine != null) StopCoroutine(_confettiCoroutine);
             _confettiCoroutine = StartCoroutine(PlayConfettiBurst());
         }
+
+        private static string FormatBloodType(BloodTypeEnum t) =>
+            t.ToString().Replace("_Negative", "-").Replace("_Positive", "+");
+
+        private static string FormatIon(ChemicalIonType ion) => ion switch
+        {
+            ChemicalIonType.Sodium_Na => "Na+",
+            ChemicalIonType.Copper_Cu => "Cu2+",
+            ChemicalIonType.Potassium_K => "K+",
+            ChemicalIonType.Calcium_Ca => "Ca2+",
+            _ => ion.ToString()
+        };
 
         private string BuildTeacherStudentLabReport(string verdictMessage, float overallAccuracy, string grade, int mins, int secs)
         {
@@ -4030,19 +4197,46 @@ namespace ForensicLab.UI
             float expTheta = Mathf.Asin(Mathf.Clamp(expW / Mathf.Max(0.01f, expL), 0f, 1f)) * Mathf.Rad2Deg;
             float thetaDelta = Mathf.Abs(measTheta - expTheta);
 
-            float samplePh = activeCase != null ? activeCase.toxicologyParams.samplePh : 5.4f;
+            // Expected values come from the active case, so the report is right for every case
+            var c = activeCase != null ? activeCase : ScriptableObject.CreateInstance<CaseDataSO>();
+            string SuspectName(string id) => gm != null ? gm.GetSuspectName(id) : id;
+            string expRfProfile = string.Join(", ", System.Array.ConvertAll(c.chromatographyParams.crimeNoteRf, v => v.ToString("F2")));
+            float expCoolT = ForensicMathCalculator.CalculateElapsedHours(c.mathParams.bodyCoreTempC, c.mathParams.ambientTempC, c.mathParams.coolingConstantK);
+            string expTime = ForensicMathCalculator.FormatHour24(c.mathParams.discoveryHour24 - expCoolT);
+            string flameColor = FlameTestStation.GetIonColorDescription(c.toxicologyParams.mysteryIon);
+            bool fizzes = c.toxicologyParams.fizzesWithAcid;
+            string acidResult = fizzes ? "CO2 Evolved" : "No Gas";
+            string dnaProfile = "n/a";
+            foreach (var s in c.suspects)
+            {
+                if (s.suspectId == c.dnaMatchingSuspectId) dnaProfile = string.Join(", ", s.dnaFragmentSizesBp);
+            }
+            string Sign(bool positive) => positive ? "(+)" : "(-)";
+            string slideResult = $"Anti-A {Sign(BloodTypingStation.HasAntigenA(c.sceneBloodType))}, Anti-B {Sign(BloodTypingStation.HasAntigenB(c.sceneBloodType))}, Anti-Rh {Sign(BloodTypingStation.HasAntigenRh(c.sceneBloodType))}";
+
+            float samplePh = c.toxicologyParams.samplePh;
+            bool litmusDone = flameTestStation != null && flameTestStation.litmusTested;
             bool flameDone = flameTestStation != null && flameTestStation.flameTested;
             bool acidDone = flameTestStation != null && flameTestStation.acidTested;
             bool dnaDone = gelStation != null && gelStation.migrationComplete;
             bool bloodDone = bloodTypingStation != null && bloodTypingStation.antiATested && bloodTypingStation.antiBTested && bloodTypingStation.antiRhTested;
-            bool afisDone = fingerprintMatcher != null && fingerprintMatcher.tapeLifted;
+            bool afisDone = fingerprintMatcher != null && System.Array.TrueForAll(fingerprintMatcher.minutiaeAligned, m => m);
+
+            // The stations start empty after a saved case is continued, but the evidence was analyzed
+            const string Earlier = "not measured in this session";
+            string Result(bool doneNow, string value, string evidenceId) =>
+                doneNow ? value : (gm?.GetEvidence(evidenceId)?.isAnalyzed == true ? Earlier : "Pending");
+            string rfResult = Result(measSolvent > 0.01f, $"Ruler Rf = {measRf:F2} (Solvent Front = {measSolvent:F2} cm)", "ev_ransom_note");
+            bool measuredDrop = Mathf.Abs(measW - expW) <= ForensicMathCalculator.ToleranceMm && Mathf.Abs(measL - expL) <= ForensicMathCalculator.ToleranceMm;
+            string mathResult = Result(measuredDrop, $"W={measW:F1} mm, L={measL:F1} mm -> theta = {measTheta:F1} deg | Cooling t = {measCoolT:F2} h (~{measTime})", "ev_spatter_cooling");
+            string deltaResult = measuredDrop ? $" (Delta = {thetaDelta:F1} deg)" : "";
 
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("================================================================================");
+            sb.AppendLine("========================================");
             sb.AppendLine("  FORENSICLAB 3D — TEACHER / STUDENT STEM LAB REPORT");
             sb.AppendLine($"  Case: {(activeCase != null ? activeCase.caseId + " — " + activeCase.caseTitle : "CASE-01")}");
             sb.AppendLine($"  Rank: {(gm != null ? gm.GetRankTitle() : "CSI")}  |  Grade: {grade} ({overallAccuracy:F1}%)  |  Elapsed: {mins}m {secs:00}s");
-            sb.AppendLine("================================================================================");
+            sb.AppendLine("========================================");
             sb.AppendLine();
             sb.AppendLine("1. ACCURACY BREAKDOWN");
             sb.AppendLine($"   • Evidence Collection & Lab Completion : {collected}/{totalEv} Tagged | {analyzed}/{totalEv} Analyzed ({evidencePct:F0}%)");
@@ -4053,33 +4247,33 @@ namespace ForensicLab.UI
             sb.AppendLine("2. FORMULAS USED & MEASURED vs EXPECTED SCIENTIFIC VALUES");
             sb.AppendLine("   [A] PAPER CHROMATOGRAPHY (CBSE / AP Chemistry)");
             sb.AppendLine("       Formula  : Rf = D_pigment / D_solvent");
-            sb.AppendLine($"       Measured : Ruler Rf = {measRf:F2} (Solvent Front = {measSolvent:F2} cm)");
-            sb.AppendLine($"       Expected : Crime Note Cyan Rf = {expRfCyan:F2} | Profile [0.82, 0.56, 0.34, 0.14] (Liam Chen)");
+            sb.AppendLine($"       Measured : {rfResult}");
+            sb.AppendLine($"       Expected : Crime Note Cyan Rf = {expRfCyan:F2} | Profile [{expRfProfile}] ({SuspectName(c.chromatographyParams.matchingSuspectId)})");
             sb.AppendLine();
             sb.AppendLine("   [B] TOXICOLOGY FLAME & ACID TEST (CBSE / AP Chemistry)");
-            sb.AppendLine("       Formula  : Delta E = hc/lambda  |  CuCO3(s) + 2HCl(aq) -> CuCl2(aq) + H2O(l) + CO2(g)");
-            sb.AppendLine($"       Measured : Flame={(flameDone ? "Emerald Green" : "Pending")}, pH={samplePh:F1}, HCl Fizz={(acidDone ? "CO2 Evolved" : "Pending")}");
-            sb.AppendLine("       Expected : Cu2+ (Emerald Green, 510-530 nm), pH 5.4, Vigorous CO2 Effervescence (Marcus Cole)");
+            sb.AppendLine("       Formula  : Delta E = hc/lambda  |  CO3^2-(s) + 2H+(aq) -> H2O(l) + CO2(g)");
+            sb.AppendLine($"       Measured : Flame={Result(flameDone, flameColor, "ev_copper_powder")}, pH={Result(litmusDone, samplePh.ToString("F1"), "ev_copper_powder")}, HCl Fizz={Result(acidDone, acidResult, "ev_copper_powder")}");
+            sb.AppendLine($"       Expected : {FormatIon(c.toxicologyParams.mysteryIon)} ({flameColor}), pH {samplePh:F1}, {(fizzes ? "Vigorous CO2 Effervescence" : "No Effervescence")} ({SuspectName(c.toxicologyParams.matchingSuspectId)})");
             sb.AppendLine();
             sb.AppendLine("   [C] DNA GEL ELECTROPHORESIS (CBSE Class 12 Biotech / AP Biology)");
             sb.AppendLine("       Formula  : Migration v ~ 1 / log10(bp) under 100V DC ((-) Cathode -> (+) Anode)");
-            sb.AppendLine($"       Measured : 100V Migration={(dnaDone ? "Complete (4 bands resolved)" : "Pending")}");
-            sb.AppendLine("       Expected : [920, 610, 380, 190] bp — 190 bp fastest toward Anode (Marcus Cole)");
+            sb.AppendLine($"       Measured : 100V Migration={Result(dnaDone, "Complete (4 bands resolved)", "ev_dna_swab")}");
+            sb.AppendLine($"       Expected : [{dnaProfile}] bp — smallest fragment fastest toward Anode ({SuspectName(c.dnaMatchingSuspectId)})");
             sb.AppendLine();
             sb.AppendLine("   [D] SEROLOGY & BLOOD TYPING (CBSE / AP Biology)");
             sb.AppendLine("       Formula  : Agglutination = RBC Surface Antigen + Antisera (Anti-A, Anti-B, Anti-Rh)");
-            sb.AppendLine($"       Measured : Slide Assay={(bloodDone ? "Anti-A (+), Anti-B (+), Anti-Rh (-)" : "Pending")}");
-            sb.AppendLine("       Expected : Blood Type AB- (Marcus Cole)");
+            sb.AppendLine($"       Measured : Slide Assay={Result(bloodDone, slideResult, "ev_luminol_blood")}");
+            sb.AppendLine($"       Expected : Blood Type {FormatBloodType(c.sceneBloodType)} ({SuspectName(c.serologyMatchingSuspectId)})");
             sb.AppendLine();
             sb.AppendLine("   [E] BLOOD SPATTER & NEWTON'S LAW OF COOLING (CBSE / AP Physics & Calculus)");
             sb.AppendLine("       Formulas : theta = arcsin(W / L)  |  t = -ln((T_body - T_env) / (37.0 - T_env)) / k");
-            sb.AppendLine($"       Measured : W={measW:F1} mm, L={measL:F1} mm -> theta = {measTheta:F1} deg | Cooling t = {measCoolT:F2} h (~{measTime})");
-            sb.AppendLine($"       Expected : W={expW:F1} mm, L={expL:F1} mm -> theta = {expTheta:F1} deg (Delta = {thetaDelta:F1} deg) | t = 3.64 h (~7:52 PM)");
+            sb.AppendLine($"       Measured : {mathResult}");
+            sb.AppendLine($"       Expected : W={expW:F1} mm, L={expL:F1} mm -> theta = {expTheta:F1} deg{deltaResult} | t = {expCoolT:F2} h (~{expTime})");
             sb.AppendLine();
             sb.AppendLine("   [F] AFIS FINGERPRINT MATCHER (Forensic Biology)");
             sb.AppendLine("       Formula  : 3-Point Minutiae Spatial Alignment (Bifurcation, Ridge Ending, Loop)");
-            sb.AppendLine($"       Measured : Lift & Alignment={(afisDone ? "3/3 Minutiae Verified" : "Pending")}");
-            sb.AppendLine("       Expected : 100% AFIS Match -> Marcus Cole");
+            sb.AppendLine($"       Measured : Lift & Alignment={Result(afisDone, "3/3 Minutiae Verified", "ev_fingerprint_beaker")}");
+            sb.AppendLine($"       Expected : 100% AFIS Match -> {SuspectName(c.afisMatchingSuspectId)}");
             sb.AppendLine();
             sb.AppendLine("3. CASE VERDICT SUMMARY");
             sb.AppendLine($"   {verdictMessage}");
@@ -4180,9 +4374,9 @@ namespace ForensicLab.UI
                     gm.TransitionToPhase(GamePhase.CrimeSceneExplorationState);
                     gm.SetCrimeSceneLocation(ev.locationKey);
                     if (ev.evidenceId == "ev_luminol_blood")
-                        ShowGamePrompt("SMART HINT — LUMINOL GUIDE", "1) Select LUMINOL SPRAY & click floor near Fume Hood (25s timer).\n2) Switch to UV LIGHT. 3) Click glowing trail & TAG.", _accentAmber);
+                        ShowGamePrompt("SMART HINT — LUMINOL GUIDE", $"1) Select LUMINOL SPRAY & click the floor near {gm.ActiveLocations.luminolSpot} (25s timer).\n2) Switch to UV LIGHT. 3) Click glowing trail & TAG.", _accentAmber);
                     else
-                        ShowGamePrompt($"SMART HINT — {ev.locationName}", $"Click \"{ev.title}\" to inspect & tag! (Also connect the 2 Red Ballistics points with LASER TRAJECTORY.)", _accentAmber);
+                        ShowGamePrompt($"SMART HINT — {ev.locationName}", $"Click \"{ev.title}\" to inspect & tag!" + (toolController != null && toolController.RoomHasBallisticsPoints() ? " (Also connect the 2 Red Ballistics points with LASER TRAJECTORY.)" : ""), _accentAmber);
                     return;
                 }
             }
@@ -4238,6 +4432,7 @@ namespace ForensicLab.UI
 
         private void OnPhaseChanged(GamePhase phase)
         {
+            if (phase == GamePhase.CaseSelectLobbyState) HideCasePopups();
             if (_lobbyPanel != null) _lobbyPanel.SetActive(phase == GamePhase.CaseSelectLobbyState);
             if (_crimeScenePanel != null) _crimeScenePanel.SetActive(phase == GamePhase.CrimeSceneExplorationState);
             if (_labPanel != null) _labPanel.SetActive(phase == GamePhase.ForensicLabState);
@@ -4283,7 +4478,9 @@ namespace ForensicLab.UI
 
             if (phase == GamePhase.CaseSelectLobbyState)
             {
+                _restartArmedCaseId = null;
                 RefreshCaseSelectLobby();
+                ScrollLobbyToCurrentCase();
             }
             else if (phase == GamePhase.ForensicLabState)
             {
@@ -4437,6 +4634,9 @@ namespace ForensicLab.UI
         private void ShowBriefingIntroOverlay()
         {
             _isBriefingIntroActive = true;
+            var briefed = GameStateManager.Instance?.activeCase;
+            if (_briefingBadgeText != null && briefed != null && briefed.evidenceItems.Count > 0)
+                _briefingBadgeText.text = $"CASE {briefed.caseNumber:00} // {briefed.evidenceItems[0].locationName.ToUpperInvariant()} — CASE BRIEFING";
             if (_briefingIntroOverlay != null)
             {
                 ApplyResponsiveBriefingLayout();
@@ -4629,6 +4829,7 @@ namespace ForensicLab.UI
             {
                 PopulateSuspectMatchRow(_suspectMatchRows[i], _suspectMatchCallbacks[i]);
             }
+            RefreshLocationTabs();
             RefreshInterrogateSuspectButtons();
             RefreshTopBar();
             RefreshMissionLog();
@@ -4646,7 +4847,7 @@ namespace ForensicLab.UI
             hdr.resizeTextForBestFit = true; hdr.resizeTextMinSize = 26; hdr.resizeTextMaxSize = 34;
             SetRect(hdr.rectTransform, new Vector2(0.04f, 0.89f), new Vector2(0.96f, 0.97f), Vector2.zero, Vector2.zero);
 
-            var sub = CreateText(_lobbyPanel.transform, "LobbySub", "Select Difficulty Mode & Choose an Investigation. Case 01 is unlocked as the Free Pilot.", 22, FontStyle.Normal, new Color(0.86f, 0.92f, 1f), TextAnchor.MiddleCenter);
+            var sub = CreateText(_lobbyPanel.transform, "LobbySub", "Choose a mode and a case. Solving a case unlocks the next one. Swipe the cards to see all six.", 22, FontStyle.Normal, new Color(0.86f, 0.92f, 1f), TextAnchor.MiddleCenter);
             sub.resizeTextForBestFit = true; sub.resizeTextMinSize = 18; sub.resizeTextMaxSize = 22;
             SetRect(sub.rectTransform, new Vector2(0.05f, 0.83f), new Vector2(0.95f, 0.89f), Vector2.zero, Vector2.zero);
 
@@ -4669,11 +4870,24 @@ namespace ForensicLab.UI
             _lobbyModeDescText.resizeTextForBestFit = true; _lobbyModeDescText.resizeTextMinSize = 16; _lobbyModeDescText.resizeTextMaxSize = 20;
             SetRect(_lobbyModeDescText.rectTransform, new Vector2(0.06f, 0.65f), new Vector2(0.94f, 0.70f), Vector2.zero, Vector2.zero);
 
-            var gridObj = new GameObject("LobbyCaseGrid", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-            gridObj.transform.SetParent(_lobbyPanel.transform, false);
+            var scrollObj = new GameObject("LobbyCaseScroll", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+            scrollObj.transform.SetParent(_lobbyPanel.transform, false);
+            scrollObj.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f); // catches swipes between the cards
+            SetRect(scrollObj.GetComponent<RectTransform>(), new Vector2(0.02f, 0.14f), new Vector2(0.98f, 0.635f), Vector2.zero, Vector2.zero);
+
+            var gridObj = new GameObject("LobbyCaseGrid", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
+            gridObj.transform.SetParent(scrollObj.transform, false);
+            gridObj.GetComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var gridRt = gridObj.GetComponent<RectTransform>();
+            gridRt.anchorMin = new Vector2(0f, 0f); gridRt.anchorMax = new Vector2(0f, 1f); gridRt.pivot = new Vector2(0f, 0.5f);
+            gridRt.offsetMin = Vector2.zero; gridRt.offsetMax = Vector2.zero;
+            _lobbyScroll = scrollObj.GetComponent<ScrollRect>();
+            _lobbyScroll.horizontal = true; _lobbyScroll.vertical = false; _lobbyScroll.scrollSensitivity = 40f;
+            _lobbyScroll.viewport = scrollObj.GetComponent<RectTransform>();
+            _lobbyScroll.content = gridRt;
             var hlg = gridObj.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 20; hlg.childControlWidth = true; hlg.childControlHeight = true; hlg.childForceExpandWidth = true; hlg.childForceExpandHeight = true;
-            SetRect(gridObj.GetComponent<RectTransform>(), new Vector2(0.04f, 0.14f), new Vector2(0.96f, 0.635f), Vector2.zero, Vector2.zero);
+            hlg.padding = new RectOffset(16, 16, 0, 0);
             _lobbyCaseGrid = gridObj.transform;
 
             var unlockAllBtn = CreateButton(_lobbyPanel.transform, "UnlockAllBtn", "EDUCATOR PREVIEW: UNLOCK ALL CASES", new Color(0.14f, 0.22f, 0.34f), _accentCyan, () =>
@@ -4683,7 +4897,23 @@ namespace ForensicLab.UI
             }, 22);
             SetRect(unlockAllBtn.GetComponent<RectTransform>(), new Vector2(0.30f, 0.035f), new Vector2(0.70f, 0.115f), Vector2.zero, Vector2.zero);
 
+            var soundBtn = CreateSoundButton(_lobbyPanel.transform, 20);
+            SetRect(soundBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0.035f), new Vector2(0.96f, 0.115f), Vector2.zero, Vector2.zero);
+
             RefreshCaseSelectLobby();
+        }
+
+        /// <summary>Brings the first unsolved case into view.</summary>
+        private void ScrollLobbyToCurrentCase()
+        {
+            var gm = GameStateManager.Instance;
+            if (_lobbyScroll == null || gm == null) return;
+            int index = gm.campaignCases.FindIndex(c => c != null && gm.IsCaseUnlocked(c.caseId) && !gm.IsCaseCompleted(c.caseId));
+            Canvas.ForceUpdateCanvases();
+            float cards = gm.campaignCases.Count * (LobbyCardWidth + 20f) + 12f;
+            float hidden = Mathf.Max(0f, cards - _lobbyScroll.viewport.rect.width);
+            _lobbyScroll.velocity = Vector2.zero;
+            _lobbyScroll.content.anchoredPosition = new Vector2(-Mathf.Min(hidden, Mathf.Max(0, index) * (LobbyCardWidth + 20f)), 0f);
         }
 
         private void RefreshCaseSelectLobby()
@@ -4711,8 +4941,11 @@ namespace ForensicLab.UI
 
                 var card = CreateGlassPanel(_lobbyCaseGrid, $"LobbyCard_{c.caseId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 card.GetComponent<Image>().color = unlocked ? new Color(0.06f, 0.10f, 0.17f, 0.95f) : new Color(0.05f, 0.06f, 0.09f, 0.92f);
+                var cardLayout = card.AddComponent<LayoutElement>();
+                cardLayout.minWidth = cardLayout.preferredWidth = LobbyCardWidth;
+                bool saved = unlocked && CaseSave.Exists(c.caseId);
 
-                string badge = completed ? "[SOLVED]" : (c.isUnlockedByDefault ? "[FREE PILOT — UNLOCKED]" : (unlocked ? "[UNLOCKED]" : "[LOCKED]"));
+                string badge = saved ? "[IN PROGRESS]" : completed ? "[SOLVED]" : (c.isUnlockedByDefault ? "[FREE PILOT — UNLOCKED]" : (unlocked ? "[UNLOCKED]" : "[LOCKED]"));
                 Color badgeColor = completed ? _accentGreen : (unlocked ? _accentCyan : new Color(0.65f, 0.45f, 0.45f));
 
                 var badgeTxt = CreateText(card.transform, "Badge", $"{c.caseId}  {badge}", 20, FontStyle.Bold, badgeColor, TextAnchor.MiddleLeft);
@@ -4731,19 +4964,33 @@ namespace ForensicLab.UI
                 briefTxt.resizeTextForBestFit = true; briefTxt.resizeTextMinSize = 16; briefTxt.resizeTextMaxSize = 20;
                 SetRect(briefTxt.rectTransform, new Vector2(0.06f, 0.21f), new Vector2(0.94f, 0.55f), Vector2.zero, Vector2.zero);
 
-                string btnLabel = unlocked ? $"LAUNCH {c.caseId}" : "LOCKED (SOLVE PREVIOUS CASE)";
+                string btnLabel = saved ? "CONTINUE" : unlocked ? $"LAUNCH {c.caseId}" : "LOCKED (SOLVE PREVIOUS CASE)";
                 Color btnColor = unlocked ? new Color(0.10f, 0.44f, 0.36f) : new Color(0.20f, 0.20f, 0.24f);
                 string targetCaseId = c.caseId;
                 var launchBtn = CreateButton(card.transform, $"Launch_{c.caseId}", btnLabel, btnColor, Color.white, () =>
                 {
-                    if (gm.IsCaseUnlocked(targetCaseId))
-                    {
-                        DeductionBoardController.Instance?.ClearAllLinks();
+                    if (gm.IsCaseUnlocked(targetCaseId) && !gm.ResumeCase(targetCaseId))
                         gm.StartCase(targetCaseId, gm.difficultyMode);
-                    }
                 }, 22);
                 launchBtn.interactable = unlocked;
-                SetRect(launchBtn.GetComponent<RectTransform>(), new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.18f), Vector2.zero, Vector2.zero);
+                SetRect(launchBtn.GetComponent<RectTransform>(), new Vector2(0.06f, 0.04f), new Vector2(saved ? 0.58f : 0.94f, 0.18f), Vector2.zero, Vector2.zero);
+
+                if (saved)
+                {
+                    bool armed = _restartArmedCaseId == targetCaseId;
+                    var restartBtn = CreateButton(card.transform, $"Restart_{c.caseId}", armed ? "TAP AGAIN: ERASE" : "START OVER",
+                        armed ? new Color(0.56f, 0.16f, 0.18f) : new Color(0.16f, 0.24f, 0.36f), Color.white, () =>
+                    {
+                        if (_restartArmedCaseId == targetCaseId)
+                        {
+                            gm.StartCase(targetCaseId, gm.difficultyMode);
+                            return;
+                        }
+                        _restartArmedCaseId = targetCaseId;
+                        RefreshCaseSelectLobby();
+                    }, 20);
+                    SetRect(restartBtn.GetComponent<RectTransform>(), new Vector2(0.61f, 0.04f), new Vector2(0.94f, 0.18f), Vector2.zero, Vector2.zero);
+                }
             }
         }
 
