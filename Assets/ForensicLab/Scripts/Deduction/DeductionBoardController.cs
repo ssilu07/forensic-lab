@@ -66,7 +66,7 @@ namespace ForensicLab.Deduction
         {
             if (string.IsNullOrEmpty(selectedEvidenceId))
             {
-                OnBoardFeedback?.Invoke("Click an Evidence Card first before connecting to a Suspect.");
+                OnBoardFeedback?.Invoke("Tap an Evidence Card first before connecting to a Suspect.");
                 return;
             }
 

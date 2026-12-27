@@ -55,6 +55,8 @@ namespace ForensicLab.LabStations
             AttachWorldLabels();
             Setup3DInteractions();
 
+            CrimeScene.CrimeSceneToolController.MakeParticlesSoft(cathodeBubbleParticles);
+            CrimeScene.CrimeSceneToolController.MakeParticlesSoft(anodeBubbleParticles);
             if (cathodeBubbleParticles != null) cathodeBubbleParticles.Stop();
             if (anodeBubbleParticles != null) anodeBubbleParticles.Stop();
             if (uvTransilluminatorLight != null) uvTransilluminatorLight.enabled = false;
@@ -598,7 +600,7 @@ namespace ForensicLab.LabStations
         {
             int step = 0;
             Transform target = micropipetteTransform;
-            string hint = "CLICK / DRAG TO WELLS";
+            string hint = "TAP / DRAG TO WELLS";
             string happening = "DNA is invisible and mixed together. Use the Micropipette to load all 4 DNA samples into the agarose gel wells.";
 
             if (!samplesLoaded)
@@ -606,13 +608,13 @@ namespace ForensicLab.LabStations
                 step = 0;
                 target = micropipetteTransform;
                 hint = "LOAD DNA WELLS";
-                happening = "Use the Micropipette (or click Step 1) to load Crime Scene and Suspect DNA into the gel wells.";
+                happening = "Use the Micropipette (or tap Step 1) to load Crime Scene and Suspect DNA into the gel wells.";
             }
             else if (samplesLoaded && !migrationComplete && !powerOn100V)
             {
                 step = 1;
                 target = dcPowerSupplyTransform;
-                hint = "CLICK 100V SWITCH";
+                hint = "TAP 100V SWITCH";
                 happening = "Samples loaded! Turn ON the 100V DC Power Supply to pull the negatively charged DNA through the gel.";
             }
             else if (powerOn100V && !migrationComplete)

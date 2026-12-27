@@ -98,5 +98,5 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.royals.forensiclab
           releaseFiles: build/Android/*.aab
-          track: ${{ github.event.inputs.track || 'internal' }}
+          track: ${{ github.event.inputs.track || 'production' }}
           status: ${{ github.event.inputs.status || 'completed' }}

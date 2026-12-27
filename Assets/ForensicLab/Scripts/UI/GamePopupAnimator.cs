@@ -13,6 +13,7 @@ namespace ForensicLab.UI
     public class GamePopupAnimator : MonoBehaviour
     {
         public GameObject backdropOverlay;
+        public float backdropAlpha = 0.80f;
         public bool playModalSound = true;
 
         private CanvasGroup _canvasGroup;
@@ -23,6 +24,19 @@ namespace ForensicLab.UI
         private void Awake()
         {
             EnsureComponents();
+        }
+
+        private void OnEnable()
+        {
+            EnsureComponents();
+            if (_backdropImage != null) _backdropImage.enabled = true;
+        }
+
+        // A popup that is switched off without its closing animation must not leave the screen dark
+        private void OnDisable()
+        {
+            _animRoutine = null;
+            if (_backdropImage != null) _backdropImage.enabled = false;
         }
 
         private void EnsureComponents()
@@ -116,13 +130,13 @@ namespace ForensicLab.UI
 
                 _rt.localScale = new Vector3(scale, scale, 1f);
                 _canvasGroup.alpha = Mathf.Clamp01(t / 0.7f);
-                SetBackdropAlpha(Mathf.Lerp(0f, 0.66f, Mathf.Clamp01(t / 0.8f)));
+                SetBackdropAlpha(Mathf.Lerp(0f, backdropAlpha, Mathf.Clamp01(t / 0.8f)));
                 yield return null;
             }
 
             _rt.localScale = Vector3.one;
             _canvasGroup.alpha = 1f;
-            SetBackdropAlpha(0.66f);
+            SetBackdropAlpha(backdropAlpha);
             _animRoutine = null;
         }
 
@@ -141,7 +155,7 @@ namespace ForensicLab.UI
                 float s = Mathf.Lerp(startScale, 0.84f, ease);
                 _rt.localScale = new Vector3(s, s, 1f);
                 _canvasGroup.alpha = Mathf.Lerp(startAlpha, 0f, ease);
-                SetBackdropAlpha(Mathf.Lerp(0.66f, 0f, ease));
+                SetBackdropAlpha(Mathf.Lerp(backdropAlpha, 0f, ease));
                 yield return null;
             }
 

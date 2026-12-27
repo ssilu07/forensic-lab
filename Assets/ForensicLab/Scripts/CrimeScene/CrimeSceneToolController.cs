@@ -402,6 +402,14 @@ namespace ForensicLab.CrimeScene
             }
         }
 
+        /// <summary>Gives a particle system the soft round sprite; without a texture particles draw as hard squares.</summary>
+        internal static void MakeParticlesSoft(ParticleSystem particles)
+        {
+            if (particles == null) return;
+            var r = particles.GetComponent<ParticleSystemRenderer>();
+            if (r != null) r.sharedMaterial = CreateSoftParticleMaterial(Color.white); // tint comes from startColor
+        }
+
         private static Material CreateSoftParticleMaterial(Color baseColor)
         {
             if (_softParticleTex == null)
@@ -810,6 +818,10 @@ namespace ForensicLab.CrimeScene
                     ? "Luminol reagent applied (25s glow window)! Switch to UV Light to reveal chemiluminescence."
                     : $"Luminol sprayed, no reaction here. Aim at the floor near {GameStateManager.Instance?.ActiveLocations.luminolSpot} and inspect with UV Light.");
             }
+            else
+            {
+                OnStatusMessage?.Invoke($"The spray hit nothing. Aim at the floor near {GameStateManager.Instance?.ActiveLocations.luminolSpot}.");
+            }
         }
 
         public void TryTagEvidence(EvidenceInteractable interactable)
@@ -860,7 +872,7 @@ namespace ForensicLab.CrimeScene
 
             if (_ballisticsPoints.Count < 2)
             {
-                OnStatusMessage?.Invoke("Impact Point 1 locked. Now click the second impact point.");
+                OnStatusMessage?.Invoke("Impact Point 1 locked. Now tap the second impact point.");
                 return;
             }
 
@@ -1046,7 +1058,7 @@ namespace ForensicLab.CrimeScene
             float diameter = isPortrait ? 148f : 156f;
             float radius = diameter * 0.40f;
             float sideMargin = isPortrait ? 26f : 42f;
-            float toolBarClearance = 114f; // Matches ForensicHUDController.BottomToolBarClearance
+            float toolBarClearance = isPortrait ? 156f : 139f; // ForensicHUDController.BottomToolBarClearance on this canvas' scale
             float gapAboveToolBar = isPortrait ? 28f : 26f;
             float labelReserve = 30f;
 
@@ -1128,11 +1140,9 @@ namespace ForensicLab.CrimeScene
             labelRt.offsetMax = Vector2.zero;
 
             var txt = labelGo.GetComponent<Text>();
-            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (txt.font == null) txt.font = Font.CreateDynamicFontFromOSFont("Arial", 16);
+            txt.font = ForensicLab.UI.UITheme.Medium;
             txt.text = label;
             txt.fontSize = 16;
-            txt.fontStyle = FontStyle.Bold;
             txt.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.96f);
             txt.alignment = TextAnchor.MiddleCenter;
             txt.horizontalOverflow = HorizontalWrapMode.Overflow;

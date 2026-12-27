@@ -412,7 +412,7 @@ namespace ForensicLab.LabStations
                 step = 2;
                 target = thermometerTransform;
                 hint = "VERIFY ON RIGHT";
-                happening = $"Impact angle is {CalculateImpactAngleDegrees():F1}°! The cooling timeline pins the attack to ~{GetFormattedIncidentTime()}. Click Verify on the right!";
+                happening = $"Impact angle is {CalculateImpactAngleDegrees():F1}°! The cooling timeline pins the attack to ~{GetFormattedIncidentTime()}. Tap VERIFY below!";
             }
             else
             {

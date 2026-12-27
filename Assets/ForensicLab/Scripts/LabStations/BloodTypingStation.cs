@@ -353,27 +353,27 @@ namespace ForensicLab.LabStations
             int step = 0;
             Transform target = antiAWellRenderer != null ? antiAWellRenderer.transform : bloodDropperTransform;
             string hint = "DROP BLOOD HERE";
-            string happening = "Drag the Blood Dropper over each porcelain well (or click each well) to test for A, B, and Rh antigens.";
+            string happening = "Drag the Blood Dropper over each porcelain well (or tap each well) to test for A, B, and Rh antigens.";
 
             if (!antiATested)
             {
                 step = 0;
                 target = antiAWellRenderer != null ? antiAWellRenderer.transform : bloodDropperTransform;
-                hint = "CLICK / DROP ANTI-A";
+                hint = "TAP / DROP ANTI-A";
                 happening = "Start by adding a drop of crime-scene blood into the Anti-A well.";
             }
             else if (!antiBTested)
             {
                 step = 0;
                 target = antiBWellRenderer != null ? antiBWellRenderer.transform : bloodDropperTransform;
-                hint = "CLICK / DROP ANTI-B";
+                hint = "TAP / DROP ANTI-B";
                 happening = "Antibodies lock onto matching antigens on blood cells, causing visible clumping (agglutination). Now test Anti-B!";
             }
             else if (!antiRhTested)
             {
                 step = 1;
                 target = antiRhWellRenderer != null ? antiRhWellRenderer.transform : bloodDropperTransform;
-                hint = "CLICK / DROP ANTI-Rh";
+                hint = "TAP / DROP ANTI-Rh";
                 happening = "Next, test the Anti-Rh well to see if the blood is Positive (+) or Negative (-).";
             }
             else if (!bloodTypeSubmitted)

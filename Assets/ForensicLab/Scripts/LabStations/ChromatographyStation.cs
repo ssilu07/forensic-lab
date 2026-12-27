@@ -586,8 +586,8 @@ namespace ForensicLab.LabStations
         {
             int step = 0;
             Transform target = filterPaperPackTransform != null ? filterPaperPackTransform : (stripTransforms != null && stripTransforms.Length > 0 ? stripTransforms[0] : null);
-            string hint = "CLICK / DRAG TO BEAKER";
-            string happening = "Black ink looks like one color, but it is a blend of hidden dyes! Drag or click the Filter Paper Strips to dip them into the ethanol solvent.";
+            string hint = "TAP / DRAG TO BEAKER";
+            string happening = "Black ink looks like one color, but it is a blend of hidden dyes! Drag or tap the Filter Paper Strips to dip them into the ethanol solvent.";
 
             if (isDipped && !separationComplete)
             {

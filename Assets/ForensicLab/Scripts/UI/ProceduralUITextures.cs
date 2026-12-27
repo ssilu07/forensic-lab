@@ -21,8 +21,8 @@ namespace ForensicLab.UI
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.filterMode = FilterMode.Bilinear;
 
-            float radius = 22f;
-            float lipHeight = 12f;
+            float radius = 26f;
+            float lipHeight = 7f;
             Vector2 halfSize = new Vector2(size * 0.5f - 4f, size * 0.5f - 4f);
             Vector2 center = new Vector2(size * 0.5f, size * 0.5f);
 
@@ -49,13 +49,13 @@ namespace ForensicLab.UI
                     float edgeDist = -dist; // distance inward from edge
 
                     // Base neutral white-to-light-gray vertical gradient so Image.color tints cleanly
-                    float bodyShade = Mathf.Lerp(0.78f, 1.0f, Mathf.SmoothStep(0.12f, 0.92f, v));
+                    float bodyShade = Mathf.Lerp(0.86f, 1.0f, Mathf.SmoothStep(0.12f, 0.92f, v));
 
                     // Thick 3D extruded bottom lip
                     if (y < 4f + lipHeight)
                     {
                         float lipFactor = Mathf.Clamp01((y - 4f) / lipHeight);
-                        bodyShade = Mathf.Lerp(0.38f, 0.56f, lipFactor);
+                        bodyShade = Mathf.Lerp(0.52f, 0.62f, lipFactor);
                     }
                     else if (y < 4f + lipHeight + 2.5f)
                     {
@@ -86,10 +86,10 @@ namespace ForensicLab.UI
                 tex,
                 new Rect(0, 0, size, size),
                 new Vector2(0.5f, 0.5f),
-                100f,
+                200f, // twice the detail, so corners and lip stay slim
                 0,
                 SpriteMeshType.FullRect,
-                new Vector4(26f, 30f, 26f, 26f));
+                new Vector4(32f, 36f, 32f, 32f));
             return _raisedButtonSprite;
         }
 
@@ -103,7 +103,7 @@ namespace ForensicLab.UI
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.filterMode = FilterMode.Bilinear;
 
-            float radius = 20f;
+            float radius = 22f;
             Vector2 halfSize = new Vector2(size * 0.5f - 4f, size * 0.5f - 4f);
             Vector2 center = new Vector2(size * 0.5f, size * 0.5f);
             Color glowTint = amberAccent ? new Color(1.0f, 0.82f, 0.25f, 1f) : new Color(0.20f, 0.95f, 1.0f, 1f);
@@ -155,10 +155,10 @@ namespace ForensicLab.UI
                 tex,
                 new Rect(0, 0, size, size),
                 new Vector2(0.5f, 0.5f),
-                100f,
+                200f,
                 0,
                 SpriteMeshType.FullRect,
-                new Vector4(24f, 24f, 24f, 24f));
+                new Vector4(28f, 28f, 28f, 28f));
 
             if (amberAccent) _glassAmberPanelSprite = sp;
             else _glassCyanPanelSprite = sp;

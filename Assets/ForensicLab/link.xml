@@ -1,0 +1,6 @@
+<linker>
+  <!-- Stations build cylinders and capsules at runtime. Without this, engine stripping removes their collider on Android. -->
+  <assembly fullname="UnityEngine.PhysicsModule">
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all"/>
+  </assembly>
+</linker>

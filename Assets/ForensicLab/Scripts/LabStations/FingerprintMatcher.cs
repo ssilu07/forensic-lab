@@ -379,7 +379,7 @@ namespace ForensicLab.LabStations
             {
                 dustRevealProgress = 1f;
                 ForensicAudioManager.Instance?.PlayEvidenceTagged();
-                OnStationFeedback?.Invoke("Latent fingerprint fully developed! Click the card or 'Lift with Tape'.");
+                OnStationFeedback?.Invoke("Latent fingerprint fully developed! Tap the card or 'Lift with Tape'.");
                 OnGuideStateChanged?.Invoke();
             }
             else if (dustRevealProgress > prevProgress && dustRevealProgress < 0.95f)
@@ -434,7 +434,7 @@ namespace ForensicLab.LabStations
             tapeLifted = true;
             StartCoroutine(AnimateTapeLift());
             ForensicAudioManager.Instance?.PlayMicropipetteClick();
-            OnStationFeedback?.Invoke("Print lifted onto acetate tape! Drag the Magnifying Loupe over (or click) all 3 AFIS Minutiae points.");
+            OnStationFeedback?.Invoke("Print lifted onto acetate tape! Drag the Magnifying Loupe over (or tap) all 3 AFIS Minutiae points.");
             OnGuideStateChanged?.Invoke();
         }
 
@@ -616,14 +616,14 @@ namespace ForensicLab.LabStations
                 step = 0;
                 target = magneticBrushTransform;
                 hint = "RUB PRINT CARD";
-                happening = "Fine iron-oxide powder clings to invisible skin oils! Rub the Magnetic Brush across the card (or click Dust on the right).";
+                happening = "Fine iron-oxide powder clings to invisible skin oils! Rub the Magnetic Brush across the card (or tap DUST POWDER).";
             }
             else if (!tapeLifted)
             {
                 step = 1;
                 target = latentPrintRenderer != null ? latentPrintRenderer.transform : null;
-                hint = "CLICK TO LIFT TAPE";
-                happening = "Ridges revealed! Click the Fingerprint Card (or Lift with Tape) to transfer the print onto clear acetate tape.";
+                hint = "TAP TO LIFT TAPE";
+                happening = "Ridges revealed! Tap the Fingerprint Card (or Lift with Tape) to transfer the print onto clear acetate tape.";
             }
             else if (!minutiaeAligned[0] || !minutiaeAligned[1] || !minutiaeAligned[2])
             {
@@ -631,7 +631,7 @@ namespace ForensicLab.LabStations
                 int nextIdx = !minutiaeAligned[0] ? 0 : (!minutiaeAligned[1] ? 1 : 2);
                 target = (minutiaeMarkers != null && nextIdx < minutiaeMarkers.Length) ? minutiaeMarkers[nextIdx] : magnifyingLoupeTransform;
                 hint = "INSPECT MINUTIA";
-                happening = $"Drag the Magnifying Loupe over (or click) all 3 Minutiae points ({_minutiaeNames[nextIdx]} next)!";
+                happening = $"Drag the Magnifying Loupe over (or tap) all 3 Minutiae points ({_minutiaeNames[nextIdx]} next)!";
             }
             else if (!afisSubmitted)
             {

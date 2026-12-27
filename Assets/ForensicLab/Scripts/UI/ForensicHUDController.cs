@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using ForensicLab.Core;
 using ForensicLab.CrimeScene;
 using ForensicLab.Deduction;
@@ -27,7 +28,6 @@ namespace ForensicLab.UI
         public FingerprintMatcher fingerprintMatcher;
 
         private Canvas _canvas;
-        private Font _uiFont;
         private MobileSafeAreaFitter _safeAreaFitter;
         private RectTransform _hudRoot;
 
@@ -55,7 +55,6 @@ namespace ForensicLab.UI
         private HorizontalLayoutGroup _topBarRow2Hlg;
         private Button _lobbyButton;
         private Button _soundButton;
-        private Text _lobbyButtonLabel;
         private LayoutElement _lobbyLayout;
         private LayoutElement _titleLayout;
         private GameObject _evidenceXpBadgeObj;
@@ -64,7 +63,6 @@ namespace ForensicLab.UI
         private LayoutElement _rankLayout;
         private LayoutElement _evidenceCounterLayout;
         private Button _handbookButton;
-        private Text _handbookButtonLabel;
         private LayoutElement _handbookLayout;
         private GameObject _statusBannerObj;
         private RectTransform _statusBannerRect;
@@ -95,7 +93,22 @@ namespace ForensicLab.UI
         private Transform _lobbyCaseGrid;
         private ScrollRect _lobbyScroll;
         private string _restartArmedCaseId;
-        private const float LobbyCardWidth = 520f;
+        private float LobbyCardWidth => IsPortrait ? 624f : 480f;
+        private const float LobbyCardGap = 16f;
+        private CardSnapScroll _lobbySnap;
+        private HorizontalLayoutGroup _lobbyCaseLayout;
+        private RawImage _lobbyBackdrop;
+        private Text _lobbySolvedText;
+        private RectTransform _lobbySolvedFill;
+        private Transform _lobbyDots;
+        private RectTransform _lobbyTitleRect, _lobbySubRect, _lobbyProgressRect, _lobbyModeRow, _lobbyModeDescRect, _lobbyFooterRow;
+        private RectTransform _xpFill;
+        private int _shownXp;
+        private string _shownRank;
+        private string _accuseArmedId;
+        private LabStationType? _shownStation;
+        private RawImage _polaroidPhoto;
+        private RectTransform[] _resolutionButtons;
         private Button _guidedModeBtn;
         private Button _proModeBtn;
         private Text _lobbyModeDescText;
@@ -124,15 +137,12 @@ namespace ForensicLab.UI
         private GameObject _inspectTagBtn;
 
         // Interrogation UI
-        private ScrollRect _interrogateSuspectScrollRect;
         private RectTransform _interrogateSuspectContent;
         private readonly Dictionary<string, Button> _interrogateSuspectButtons = new Dictionary<string, Button>();
         private Text _interrogateDialogueText;
         private ScrollRect _interrogateDialogueScrollRect;
         private RectTransform _interrogateDialogueContent;
         private Text _interrogateMotiveText;
-        private ScrollRect _interrogateChoicesScrollRect;
-        private RectTransform _interrogateChoicesContent;
         private Button _togglePresentEvidenceBtn;
         private Text _togglePresentEvidenceLabel;
         private Text _askTimeLabel;
@@ -267,7 +277,6 @@ namespace ForensicLab.UI
         // Adaptive Portrait/Landscape Lab UI State
         private enum LabSheetState { Collapsed, Half, Expanded }
         private RectTransform _stationTabBarRect;
-        private ScrollRect _stationTabScrollRect;
         private RectTransform _labControlSheetRect;
         private RectTransform _labHandleBarRect;
         private GameObject _labHandlePill;
@@ -304,33 +313,30 @@ namespace ForensicLab.UI
         private RectTransform _confettiContainer;
         private Coroutine _confettiCoroutine;
 
-        public const float BottomToolBarClearance = 114f;
+        public const float ToolDockHeight = 104f;
+        public const float BottomToolBarClearance = 12f + ToolDockHeight;
+        private const float StationTabsHeight = 84f;
+        private const float LocationBarHeight = 64f;
+        private const float MissionRowHeight = 56f;
 
         private RectTransform _missionLogRect;
         private RectTransform _crimeSceneSafeArea;
         private RectTransform _toolDockRect;
         private RectTransform _luminolTimerRect;
-        private ScrollRect _locationScrollRect;
-        private ScrollRect _toolScrollRect;
         private RectTransform _locationContentRect;
         private RectTransform _toolContentRect;
+        private Text _bagLabel;
         private readonly Dictionary<string, Button> _locationButtons = new Dictionary<string, Button>();
         private readonly Dictionary<string, Text> _locationButtonLabels = new Dictionary<string, Text>();
         private readonly Dictionary<CrimeSceneTool, Button> _toolButtons = new Dictionary<CrimeSceneTool, Button>();
         private readonly Dictionary<CrimeSceneTool, Text> _toolButtonLabels = new Dictionary<CrimeSceneTool, Text>();
         private Rect _lastSafeArea;
 
-        private readonly Color _glassBg = new Color(0.05f, 0.08f, 0.13f, 0.86f);
+        private readonly Color _glassBg = new Color(0.05f, 0.08f, 0.13f, 0.96f);
         private readonly Color _glassBorder = new Color(0.0f, 0.94f, 1.0f, 0.45f);
         private readonly Color _accentCyan = new Color(0.0f, 0.94f, 1.0f, 1f);
         private readonly Color _accentAmber = new Color(1.0f, 0.78f, 0.12f, 1f);
         private readonly Color _accentGreen = new Color(0.18f, 0.92f, 0.52f, 1f);
-
-        private void Awake()
-        {
-            _uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_uiFont == null) _uiFont = Font.CreateDynamicFontFromOSFont("Arial", 16);
-        }
 
         private void Start()
         {
@@ -454,24 +460,24 @@ namespace ForensicLab.UI
 #endif
         }
 
-        private readonly List<Text> _soundLabels = new List<Text>();
+        private readonly List<Image> _soundIcons = new List<Image>();
 
         private Button CreateSoundButton(Transform parent, int fontSize)
         {
-            var btn = CreateButton(parent, "SoundBtn", "", new Color(0.16f, 0.24f, 0.36f, 0.96f), _accentCyan, () =>
+            var btn = CreateIconButton(parent, "SoundBtn", UIIcon.SoundOn, "", new Color(0.10f, 0.17f, 0.27f, 0.96f), _accentCyan, () =>
             {
                 ForensicAudioManager.IsMuted = !ForensicAudioManager.IsMuted;
                 RefreshSoundLabels();
             }, fontSize);
-            _soundLabels.Add(btn.GetComponentInChildren<Text>());
+            _soundIcons.Add(btn.transform.Find("Icon").GetComponent<Image>());
             RefreshSoundLabels();
             return btn;
         }
 
         private void RefreshSoundLabels()
         {
-            foreach (var label in _soundLabels)
-                if (label != null) label.text = ForensicAudioManager.IsMuted ? "SOUND: OFF" : "SOUND: ON";
+            foreach (var icon in _soundIcons)
+                if (icon != null) icon.sprite = UITheme.Icon(ForensicAudioManager.IsMuted ? UIIcon.SoundOff : UIIcon.SoundOn);
         }
 
         private void AutoFindControllers()
@@ -629,6 +635,38 @@ namespace ForensicLab.UI
             BuildCaseSelectLobbyPanel();
 
             ApplyTopBarLayout(IsPortrait);
+            ApplyModalLayouts(IsPortrait);
+            ApplyLobbyLayout(IsPortrait);
+        }
+
+        /// <summary>Popups use the width of a portrait screen, and stay compact in landscape.</summary>
+        private void ApplyModalLayouts(bool isPortrait)
+        {
+            void Place(GameObject modal, Vector4 portrait, Vector4 landscape)
+            {
+                if (modal == null) return;
+                Vector4 r = isPortrait ? portrait : landscape;
+                SetRect(modal.GetComponent<RectTransform>(), new Vector2(r.x, r.y), new Vector2(r.z, r.w), Vector2.zero, Vector2.zero);
+            }
+            Place(_inspectModal, new Vector4(0.02f, 0.012f, 0.98f, 0.40f), new Vector4(0.50f, 0.10f, 0.97f, 0.80f));
+            Place(_popQuizModal, new Vector4(0.02f, 0.12f, 0.98f, 0.88f), new Vector4(0.12f, 0.03f, 0.88f, 0.97f));
+            Place(_evidenceBagModal, new Vector4(0.04f, 0.20f, 0.96f, 0.80f), new Vector4(0.24f, 0.03f, 0.76f, 0.97f));
+            Place(_resolutionPanel, new Vector4(0.02f, 0.012f, 0.98f, 0.988f), new Vector4(0.05f, 0.03f, 0.95f, 0.97f));
+
+            if (_resolutionButtons == null) return;
+            for (int i = 0; i < _resolutionButtons.Length; i++)
+            {
+                if (isPortrait) // two rows of two
+                {
+                    float x = i % 2 == 0 ? 0.03f : 0.505f, y = i < 2 ? 0.078f : 0.015f;
+                    SetRect(_resolutionButtons[i], new Vector2(x, y), new Vector2(x + 0.465f, y + 0.055f), Vector2.zero, Vector2.zero);
+                }
+                else
+                {
+                    float x = 0.03f + i * 0.2375f;
+                    SetRect(_resolutionButtons[i], new Vector2(x, 0.03f), new Vector2(x + 0.2275f, 0.12f), Vector2.zero, Vector2.zero);
+                }
+            }
         }
 
         private void OnDestroy()
@@ -647,6 +685,11 @@ namespace ForensicLab.UI
             ApplyResponsiveLabLayout(force: true);
             ApplyResponsiveCrimeSceneLayout(force: true);
             ApplyResponsiveBriefingLayout();
+            ApplyResponsiveInterrogateLayout();
+            ApplyResponsiveDeductionLayout();
+            ApplyModalLayouts(isPortrait);
+            ApplyLobbyLayout(isPortrait);
+            RefreshCaseSelectLobby();
             OnOrientationChanged?.Invoke(isPortrait);
         }
 
@@ -655,7 +698,10 @@ namespace ForensicLab.UI
             ApplyEllipsizedTitle();
         }
 
-        private float GetTopBarBottomOffset(bool isPortrait) => isPortrait ? 140f : 84f;
+        private static float GetTopBarBottomOffset(bool isPortrait) => isPortrait ? 156f : 84f;
+        private static float GetBannerHeight(bool isPortrait) => isPortrait ? 56f : 44f;
+        /// <summary>Distance from the top of the safe area to the first free line under the status banner.</summary>
+        private static float GetBelowBanner(bool isPortrait) => GetTopBarBottomOffset(isPortrait) + 8f + GetBannerHeight(isPortrait) + 8f;
 
         private void BuildTopBar()
         {
@@ -703,18 +749,17 @@ namespace ForensicLab.UI
             row2Le.preferredHeight = 56f;
 
             // Lobby Button
-            _lobbyButton = CreateButton(_topBarRow1, "LobbyBtn", "← Lobby", new Color(0.16f, 0.24f, 0.36f, 0.96f), _accentCyan, () =>
+            _lobbyButton = CreateIconButton(_topBarRow1, "LobbyBtn", UIIcon.Back, "", new Color(0.10f, 0.17f, 0.27f, 0.96f), _accentCyan, () =>
             {
                 GameStateManager.Instance?.OpenCaseSelectLobby();
             }, 19);
-            _lobbyButtonLabel = _lobbyButton.GetComponentInChildren<Text>();
-            ConfigureSingleLineHeaderText(_lobbyButtonLabel, 19);
             _lobbyLayout = _lobbyButton.gameObject.AddComponent<LayoutElement>();
             _lobbyLayout.minHeight = 48f;
+            _lobbyLayout.minWidth = _lobbyLayout.preferredWidth = 60f;
 
             // Case Title (single-line with clean ellipsis truncation)
-            _caseTitleText = CreateText(_topBarRow1, "CaseTitle", _fullCaseTitleText, 20, FontStyle.Bold, _accentCyan, TextAnchor.MiddleLeft);
-            ConfigureSingleLineHeaderText(_caseTitleText, 20);
+            _caseTitleText = CreateText(_topBarRow1, "CaseTitle", _fullCaseTitleText, 22, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            ConfigureSingleLineHeaderText(_caseTitleText, 22);
             _titleLayout = _caseTitleText.gameObject.AddComponent<LayoutElement>();
             _titleLayout.flexibleWidth = 1f;
             _titleLayout.minWidth = 120f;
@@ -724,12 +769,13 @@ namespace ForensicLab.UI
             _evidenceXpBadgeObj = CreateGlassPanel(_topBarRow1, "EvidenceXpBadge", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, amberBorder: true);
             _evidenceXpBadgeObj.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.22f, 0.94f);
             _evidenceXpBadgeLayout = _evidenceXpBadgeObj.AddComponent<LayoutElement>();
-            _evidenceXpBadgeLayout.minWidth = 220f;
-            _evidenceXpBadgeLayout.preferredWidth = 240f;
+            _evidenceXpBadgeLayout.minWidth = _evidenceXpBadgeLayout.preferredWidth = 136f;
             _evidenceXpBadgeLayout.minHeight = 48f;
-            _evidenceXpBadgeText = CreateText(_evidenceXpBadgeObj.transform, "BadgeLabel", "0/8 Clues • 0 XP", 17, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
-            ConfigureSingleLineHeaderText(_evidenceXpBadgeText, 17);
-            SetRect(_evidenceXpBadgeText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
+            CreateIcon(_evidenceXpBadgeObj.transform, UIIcon.Star, _accentAmber, new Vector2(0f, 0.5f), new Vector2(24f, 4f), 24f);
+            _evidenceXpBadgeText = CreateText(_evidenceXpBadgeObj.transform, "BadgeLabel", "0 XP", 22, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
+            ConfigureSingleLineHeaderText(_evidenceXpBadgeText, 22);
+            SetRect(_evidenceXpBadgeText.rectTransform, Vector2.zero, Vector2.one, new Vector2(38f, 10f), new Vector2(-8f, -2f));
+            _xpFill = CreateBar(_evidenceXpBadgeObj.transform, _accentAmber, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(12f, 8f), new Vector2(-12f, 13f));
 
             // Landscape Rank / Mode Readout
             _rankText = CreateText(_topBarRow1, "RankText", "GUIDED | ROOKIE TECH | 0 XP", 17, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
@@ -751,17 +797,18 @@ namespace ForensicLab.UI
             _phaseButtons = new Button[4];
             _phaseButtonLayouts = new LayoutElement[4];
             _phaseButtonLabels = new Text[4];
-            string[] phaseLabels = { "1. Scene", "2. Lab", "3. Interrogate", "4. Deduction" };
+            string[] phaseLabels = { "SCENE", "LAB", "SUSPECTS", "DEDUCE" };
+            UIIcon[] phaseIcons = { UIIcon.Scene, UIIcon.Lab, UIIcon.Suspect, UIIcon.Board };
             GamePhase[] phases = { GamePhase.CrimeSceneExplorationState, GamePhase.ForensicLabState, GamePhase.InterrogationState, GamePhase.DeductionBoardState };
             for (int i = 0; i < 4; i++)
             {
                 int idx = i;
-                var btn = CreateButton(_topBarRow2, $"PhaseBtn_{i}", phaseLabels[i], new Color(0.12f, 0.20f, 0.30f, 0.95f), Color.white, () =>
+                var btn = CreateIconButton(_topBarRow2, $"PhaseBtn_{i}", phaseIcons[i], phaseLabels[i], new Color(0.12f, 0.20f, 0.30f, 0.95f), Color.white, () =>
                 {
                     GameStateManager.Instance?.TransitionToPhase(phases[idx]);
-                }, 19, isTabButton: true);
+                }, 20, isTabButton: true);
                 var lbl = btn.GetComponentInChildren<Text>();
-                ConfigureSingleLineHeaderText(lbl, 19);
+                ConfigureSingleLineHeaderText(lbl, 20);
                 var le = btn.gameObject.AddComponent<LayoutElement>();
                 le.minHeight = 48f;
                 _phaseButtons[i] = btn;
@@ -770,7 +817,7 @@ namespace ForensicLab.UI
             }
 
             // Lab Manual Button
-            _handbookButton = CreateButton(_topBarRow1, "HandbookBtn", "Manual", new Color(0.08f, 0.36f, 0.44f, 0.95f), _accentCyan, () =>
+            _handbookButton = CreateIconButton(_topBarRow1, "HandbookBtn", UIIcon.Book, "", new Color(0.10f, 0.17f, 0.27f, 0.96f), _accentCyan, () =>
             {
                 if (_handbookModal != null)
                 {
@@ -788,15 +835,14 @@ namespace ForensicLab.UI
                     }
                 }
             }, 19);
-            _handbookButtonLabel = _handbookButton.GetComponentInChildren<Text>();
-            ConfigureSingleLineHeaderText(_handbookButtonLabel, 19);
             _handbookLayout = _handbookButton.gameObject.AddComponent<LayoutElement>();
             _handbookLayout.minHeight = 48f;
+            _handbookLayout.minWidth = _handbookLayout.preferredWidth = 60f;
 
             _soundButton = CreateSoundButton(_topBarRow1, 17);
             var soundLayout = _soundButton.gameObject.AddComponent<LayoutElement>();
-            soundLayout.minWidth = 96f;
-            soundLayout.preferredWidth = 112f;
+            soundLayout.minWidth = 60f;
+            soundLayout.preferredWidth = 60f;
             soundLayout.minHeight = 48f;
 
             // Status Toast Banner (strictly below TopBar in both Portrait & Landscape)
@@ -806,10 +852,10 @@ namespace ForensicLab.UI
             string initialExploreHint = IsMobileOrTouchDevice()
                 ? "Explore the Crime Scene: Swipe to Look, Tap Clues to Inspect 3D!"
                 : "Explore the Crime Scene: Right-Drag to Look, WASD to Move, Click Clues to Inspect 3D!";
-            _statusBannerText = CreateText(_statusBannerObj.transform, "StatusText", initialExploreHint, 18, FontStyle.Bold, new Color(0.90f, 0.96f, 1f), TextAnchor.MiddleCenter);
+            _statusBannerText = CreateText(_statusBannerObj.transform, "StatusText", initialExploreHint, 20, FontStyle.Normal, new Color(0.90f, 0.96f, 1f), TextAnchor.MiddleCenter);
             _statusBannerText.resizeTextForBestFit = true;
-            _statusBannerText.resizeTextMinSize = 13;
-            _statusBannerText.resizeTextMaxSize = 18;
+            _statusBannerText.resizeTextMinSize = 14;
+            _statusBannerText.resizeTextMaxSize = 20;
             _statusBannerText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _statusBannerText.verticalOverflow = VerticalWrapMode.Truncate;
             SetRect(_statusBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
@@ -834,11 +880,11 @@ namespace ForensicLab.UI
             const float topMargin = 8f;
             const float horizontalMargin = 12f;
             const float bannerGap = 8f;
-            const float bannerHeight = 44f;
+            float bannerHeight = GetBannerHeight(isPortrait);
 
             if (isPortrait)
             {
-                const float portraitBarHeight = 132f; // 8 top + 52 row1 + 8 gap + 56 row2 + 8 bottom
+                const float portraitBarHeight = 148f; // 8 top + 60 row1 + 8 gap + 64 row2 + 8 bottom
                 _topBarRect.anchorMin = new Vector2(0f, 1f);
                 _topBarRect.anchorMax = new Vector2(1f, 1f);
                 _topBarRect.pivot = new Vector2(0.5f, 1f);
@@ -846,30 +892,20 @@ namespace ForensicLab.UI
                 _topBarRect.offsetMax = new Vector2(-horizontalMargin, -topMargin);
 
                 var row1Le = _topBarRow1.GetComponent<LayoutElement>();
-                if (row1Le != null) { row1Le.minHeight = 52f; row1Le.preferredHeight = 52f; }
+                if (row1Le != null) { row1Le.minHeight = 60f; row1Le.preferredHeight = 60f; }
+                var row2Le = _topBarRow2.GetComponent<LayoutElement>();
+                if (row2Le != null) { row2Le.minHeight = 64f; row2Le.preferredHeight = 64f; }
 
                 _topBarRow2.gameObject.SetActive(true);
                 if (_evidenceXpBadgeObj != null) _evidenceXpBadgeObj.SetActive(true);
                 if (_rankText != null) _rankText.gameObject.SetActive(false);
                 if (_evidenceCounterText != null) _evidenceCounterText.gameObject.SetActive(false);
 
-                if (_lobbyButtonLabel != null) { _lobbyButtonLabel.text = "← Lobby"; _lobbyButtonLabel.fontSize = 19; }
-                if (_lobbyLayout != null) { _lobbyLayout.minWidth = 148f; _lobbyLayout.preferredWidth = 156f; _lobbyLayout.flexibleWidth = 0f; }
-
-                if (_handbookButtonLabel != null) { _handbookButtonLabel.text = "Manual"; _handbookButtonLabel.fontSize = 19; }
-                if (_handbookLayout != null) { _handbookLayout.minWidth = 142f; _handbookLayout.preferredWidth = 150f; _handbookLayout.flexibleWidth = 0f; }
-
-                string[] portraitTabLabels = { "1. Scene", "2. Lab", "3. Interrogate", "4. Deduction" };
                 for (int i = 0; i < 4; i++)
                 {
                     if (_phaseButtons[i] == null) continue;
                     _phaseButtons[i].transform.SetParent(_topBarRow2, false);
                     _phaseButtons[i].transform.SetSiblingIndex(i);
-                    if (_phaseButtonLabels[i] != null)
-                    {
-                        _phaseButtonLabels[i].text = portraitTabLabels[i];
-                        _phaseButtonLabels[i].fontSize = 19;
-                    }
                     if (_phaseButtonLayouts[i] != null)
                     {
                         _phaseButtonLayouts[i].minWidth = 0f;
@@ -907,24 +943,12 @@ namespace ForensicLab.UI
                 if (_rankText != null) _rankText.gameObject.SetActive(true);
                 if (_evidenceCounterText != null) _evidenceCounterText.gameObject.SetActive(true);
 
-                if (_lobbyButtonLabel != null) { _lobbyButtonLabel.text = "← LOBBY"; _lobbyButtonLabel.fontSize = 18; }
-                if (_lobbyLayout != null) { _lobbyLayout.minWidth = 128f; _lobbyLayout.preferredWidth = 136f; _lobbyLayout.flexibleWidth = 0f; }
-
-                if (_handbookButtonLabel != null) { _handbookButtonLabel.text = "LAB MANUAL"; _handbookButtonLabel.fontSize = 18; }
-                if (_handbookLayout != null) { _handbookLayout.minWidth = 152f; _handbookLayout.preferredWidth = 162f; _handbookLayout.flexibleWidth = 0f; }
-
-                string[] landscapeTabLabels = { "1. SCENE", "2. LAB", "3. INTERROGATE", "4. DEDUCTION" };
                 float[] minWidths = { 122f, 102f, 182f, 162f };
                 float[] prefWidths = { 134f, 114f, 194f, 174f };
                 for (int i = 0; i < 4; i++)
                 {
                     if (_phaseButtons[i] == null) continue;
                     _phaseButtons[i].transform.SetParent(_topBarRow1, false);
-                    if (_phaseButtonLabels[i] != null)
-                    {
-                        _phaseButtonLabels[i].text = landscapeTabLabels[i];
-                        _phaseButtonLabels[i].fontSize = 18;
-                    }
                     if (_phaseButtonLayouts[i] != null)
                     {
                         _phaseButtonLayouts[i].minWidth = minWidths[i];
@@ -1007,11 +1031,14 @@ namespace ForensicLab.UI
 
         private void UpdateHeaderAndBannerVisibility()
         {
-            bool inLobby = GameStateManager.Instance != null &&
-                           GameStateManager.Instance.currentPhase == GamePhase.CaseSelectLobbyState;
-            bool showChrome = !inLobby && !_isBriefingIntroActive;
+            bool fullScreen = GameStateManager.Instance != null &&
+                           GameStateManager.Instance.currentPhase is GamePhase.CaseSelectLobbyState or GamePhase.CaseResolutionState;
+            bool showChrome = !fullScreen && !_isBriefingIntroActive;
             if (_topBarRect != null) _topBarRect.gameObject.SetActive(showChrome);
             if (_statusBannerObj != null) _statusBannerObj.SetActive(showChrome);
+            if (!showChrome || _topBarRect == null) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_topBarRect); // the title has no width while the bar is hidden
+            ApplyEllipsizedTitle();
         }
 
         private void BuildMissionTracker()
@@ -1028,7 +1055,7 @@ namespace ForensicLab.UI
             _missionLogRect.anchorMax = new Vector2(0f, 1f);
             _missionLogRect.pivot = new Vector2(0f, 1f);
             _missionLogRect.anchoredPosition = new Vector2(14f, -172f);
-            _missionLogRect.sizeDelta = new Vector2(360f, 48f);
+            _missionLogRect.sizeDelta = new Vector2(340f, MissionRowHeight);
 
             // Compact top-left pill row: [ MISSION 0/8 ▾ ] [ HINT ]
             var pillRow = new GameObject("MissionPillRow", typeof(RectTransform));
@@ -1038,14 +1065,14 @@ namespace ForensicLab.UI
             _missionPillRowRect.anchorMax = new Vector2(1f, 1f);
             _missionPillRowRect.pivot = new Vector2(0f, 1f);
             _missionPillRowRect.anchoredPosition = Vector2.zero;
-            _missionPillRowRect.sizeDelta = new Vector2(0f, 48f);
+            _missionPillRowRect.sizeDelta = new Vector2(0f, MissionRowHeight);
 
             _missionToggleBtn = CreateButton(pillRow.transform, "MissionTogglePill", "MISSION 0/8 ▾", new Color(0.07f, 0.13f, 0.22f, 0.96f), _accentAmber, ToggleMissionLog, 20);
             SetRect(_missionToggleBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.67f, 1f), Vector2.zero, Vector2.zero);
             _missionToggleLabel = _missionToggleBtn.GetComponentInChildren<Text>();
 
-            var hintBtn = CreateButton(pillRow.transform, "HintBtn", "HINT", new Color(0.42f, 0.30f, 0.06f, 0.96f), _accentAmber, TriggerSmartHint, 19);
-            SetRect(hintBtn.GetComponent<RectTransform>(), new Vector2(0.69f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            var hintBtn = CreateIconButton(pillRow.transform, "HintBtn", UIIcon.Hint, "HINT", new Color(0.42f, 0.30f, 0.06f, 0.96f), _accentAmber, TriggerSmartHint, 19);
+            SetRect(hintBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
             _hintBtnObj = hintBtn.gameObject;
 
             // Smoothly expandable Mission Log Card below the pill row (with readable font & vertical scroll)
@@ -1096,7 +1123,7 @@ namespace ForensicLab.UI
             content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             scrollRect.content = contentRt;
 
-            _missionLogText = CreateText(content.transform, "MBody", "", 19, FontStyle.Bold, new Color(0.90f, 0.96f, 1f), TextAnchor.UpperLeft);
+            _missionLogText = CreateText(content.transform, "MBody", "", 20, FontStyle.Normal, new Color(0.90f, 0.96f, 1f), TextAnchor.UpperLeft);
             _missionLogText.lineSpacing = 1.2f;
             var bodyFitter = _missionLogText.gameObject.AddComponent<ContentSizeFitter>();
             bodyFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -1164,7 +1191,7 @@ namespace ForensicLab.UI
             var locBar = CreateGlassPanel(_crimeSceneSafeArea, "LocationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 66f));
             _locationBarRect = locBar.GetComponent<RectTransform>();
             _locationBarRect.pivot = new Vector2(0f, 1f);
-            _locationScrollRect = CreateHorizontalScrollStrip(locBar.transform, "LocationScroll", spacing: 10f, padLeft: 10, padRight: 10, padTop: 7, padBottom: 7, out _locationContentRect);
+            _locationContentRect = CreateEvenStrip(locBar.transform, "LocationTabs", 6f, 6);
 
             _locationButtons.Clear();
             _locationButtonLabels.Clear();
@@ -1172,7 +1199,7 @@ namespace ForensicLab.UI
             for (int i = 0; i < locs.Length; i++)
             {
                 var entry = locs[i];
-                var lb = CreateSingleLinePillButton(
+                var lb = CreateButton(
                     _locationContentRect,
                     $"Loc_{entry.key}",
                     entry.label,
@@ -1183,12 +1210,10 @@ namespace ForensicLab.UI
                         GameStateManager.Instance?.SetCrimeSceneLocation(entry.key);
                         SetStatusBanner($"Entered {_locationButtonLabels[entry.key].text}. Tap clues to inspect!");
                     },
-                    fontSize: 22,
-                    minWidth: 132f,
-                    minHeight: 50f,
-                    padX: 22,
-                    isTabButton: true,
-                    out Text labelTxt);
+                    20,
+                    isTabButton: true);
+                var labelTxt = lb.GetComponentInChildren<Text>();
+                ShareWidth(lb);
                 _locationButtons[entry.key] = lb;
                 _locationButtonLabels[entry.key] = labelTxt;
             }
@@ -1208,161 +1233,30 @@ namespace ForensicLab.UI
             var dock = CreateGlassPanel(_crimeSceneSafeArea, "ToolDock", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 94f));
             _toolDockRect = dock.GetComponent<RectTransform>();
             _toolDockRect.pivot = new Vector2(0.5f, 0f);
-            _toolScrollRect = CreateHorizontalScrollStrip(dock.transform, "ToolScroll", spacing: 12f, padLeft: 12, padRight: 12, padTop: 10, padBottom: 10, out _toolContentRect);
+            _toolContentRect = CreateEvenStrip(dock.transform, "Tools", 6f, 7);
 
             _toolButtons.Clear();
             _toolButtonLabels.Clear();
-            var tools = new (string label, CrimeSceneTool tool)[]
+            var tools = new (string label, UIIcon icon, CrimeSceneTool tool)[]
             {
-                ("FLASHLIGHT", CrimeSceneTool.Flashlight),
-                ("UV LIGHT", CrimeSceneTool.UVLight),
-                ("LUMINOL SPRAY", CrimeSceneTool.LuminolSpray),
-                ("EVIDENCE CAMERA", CrimeSceneTool.EvidenceCamera),
-                ("LASER TRAJECTORY", CrimeSceneTool.LaserTrajectory)
+                ("TORCH", UIIcon.Flashlight, CrimeSceneTool.Flashlight),
+                ("UV", UIIcon.UV, CrimeSceneTool.UVLight),
+                ("LUMINOL", UIIcon.Spray, CrimeSceneTool.LuminolSpray),
+                ("CAMERA", UIIcon.Camera, CrimeSceneTool.EvidenceCamera),
+                ("LASER", UIIcon.Laser, CrimeSceneTool.LaserTrajectory)
             };
-            for (int i = 0; i < tools.Length; i++)
+            foreach (var entry in tools)
             {
-                var entry = tools[i];
-                var btn = CreateSingleLinePillButton(
-                    _toolContentRect,
-                    $"Tool_{entry.tool}",
-                    entry.label,
-                    new Color(0.10f, 0.16f, 0.25f, 0.96f),
-                    new Color(0.88f, 0.94f, 1f, 0.95f),
-                    () => toolController?.SelectTool(entry.tool),
-                    fontSize: 21,
-                    minWidth: 176f,
-                    minHeight: 72f,
-                    padX: 24,
-                    isTabButton: false,
-                    out Text labelTxt);
+                var btn = CreateIconButton(_toolContentRect, $"Tool_{entry.tool}", entry.icon, entry.label, new Color(0.10f, 0.16f, 0.25f, 0.96f), Color.white,
+                    () => toolController?.SelectTool(entry.tool), 18, iconOnTop: true);
+                ShareWidth(btn);
                 _toolButtons[entry.tool] = btn;
-                _toolButtonLabels[entry.tool] = labelTxt;
+                _toolButtonLabels[entry.tool] = btn.GetComponentInChildren<Text>();
             }
 
-            CreateSingleLinePillButton(
-                _toolContentRect,
-                "EvidenceBagBtn",
-                "EVIDENCE BAG",
-                new Color(0.40f, 0.27f, 0.06f, 0.98f),
-                _accentAmber,
-                ToggleEvidenceBag,
-                fontSize: 21,
-                minWidth: 186f,
-                minHeight: 72f,
-                padX: 24,
-                isTabButton: false,
-                out _);
-        }
-
-        private ScrollRect CreateHorizontalScrollStrip(
-            Transform parent,
-            string name,
-            float spacing,
-            int padLeft,
-            int padRight,
-            int padTop,
-            int padBottom,
-            out RectTransform contentRect)
-        {
-            var scrollGo = new GameObject(name, typeof(RectTransform), typeof(ScrollRect));
-            scrollGo.transform.SetParent(parent, false);
-            var scrollRt = scrollGo.GetComponent<RectTransform>();
-            SetRect(scrollRt, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
-
-            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
-            viewportGo.transform.SetParent(scrollGo.transform, false);
-            var viewportRt = viewportGo.GetComponent<RectTransform>();
-            SetRect(viewportRt, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            var vpImg = viewportGo.GetComponent<Image>();
-            vpImg.color = new Color(0f, 0f, 0f, 0f);
-            vpImg.raycastTarget = true;
-
-            var contentGo = new GameObject("Content", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
-            contentGo.transform.SetParent(viewportGo.transform, false);
-            contentRect = contentGo.GetComponent<RectTransform>();
-            contentRect.anchorMin = new Vector2(0f, 0f);
-            contentRect.anchorMax = new Vector2(0f, 1f);
-            contentRect.pivot = new Vector2(0f, 0.5f);
-            contentRect.anchoredPosition = Vector2.zero;
-            contentRect.sizeDelta = Vector2.zero;
-
-            var hlg = contentGo.GetComponent<HorizontalLayoutGroup>();
-            hlg.spacing = spacing;
-            hlg.padding = new RectOffset(padLeft, padRight, padTop, padBottom);
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = true;
-
-            var csf = contentGo.GetComponent<ContentSizeFitter>();
-            csf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            csf.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
-
-            var sr = scrollGo.GetComponent<ScrollRect>();
-            sr.viewport = viewportRt;
-            sr.content = contentRect;
-            sr.horizontal = true;
-            sr.vertical = false;
-            sr.movementType = ScrollRect.MovementType.Elastic;
-            sr.elasticity = 0.08f;
-            sr.inertia = true;
-            sr.decelerationRate = 0.135f;
-            sr.scrollSensitivity = 28f;
-            return sr;
-        }
-
-        private Button CreateSingleLinePillButton(
-            Transform parent,
-            string name,
-            string label,
-            Color bgColor,
-            Color textColor,
-            UnityEngine.Events.UnityAction onClick,
-            int fontSize,
-            float minWidth,
-            float minHeight,
-            int padX,
-            bool isTabButton,
-            out Text labelText)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            go.transform.SetParent(parent, false);
-
-            var img = go.GetComponent<Image>();
-            img.sprite = ProceduralUITextures.GetRaisedButtonSprite();
-            img.type = Image.Type.Sliced;
-            img.color = bgColor;
-
-            var btn = go.GetComponent<Button>();
-            var tactile = go.AddComponent<TactileGameButton>();
-            if (isTabButton)
-            {
-                tactile.playClickSound = false;
-                btn.onClick.AddListener(() => ForensicAudioManager.Instance?.PlayTabSwitch());
-            }
-            if (onClick != null) btn.onClick.AddListener(onClick);
-
-            var hlg = go.GetComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(padX, padX, 8, 8);
-            hlg.childAlignment = TextAnchor.MiddleCenter;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = true;
-
-            var le = go.GetComponent<LayoutElement>();
-            le.minWidth = minWidth;
-            le.minHeight = minHeight;
-            le.flexibleWidth = 0f;
-
-            labelText = CreateText(go.transform, "Label", label, fontSize, FontStyle.Bold, textColor, TextAnchor.MiddleCenter);
-            labelText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            labelText.verticalOverflow = VerticalWrapMode.Overflow;
-            labelText.resizeTextForBestFit = false;
-            labelText.raycastTarget = false;
-            return btn;
+            var bagBtn = CreateIconButton(_toolContentRect, "EvidenceBagBtn", UIIcon.Bag, "BAG", new Color(0.30f, 0.21f, 0.06f, 0.98f), _accentAmber, ToggleEvidenceBag, 18, iconOnTop: true);
+            ShareWidth(bagBtn);
+            _bagLabel = bagBtn.GetComponentInChildren<Text>();
         }
 
         private void RefreshLocationTabs()
@@ -1378,41 +1272,12 @@ namespace ForensicLab.UI
         {
             if (string.IsNullOrEmpty(locKey)) locKey = "lab4b";
             foreach (var kv in _locationButtons)
-            {
-                bool active = string.Equals(kv.Key, locKey, System.StringComparison.OrdinalIgnoreCase);
-                if (kv.Value != null)
-                {
-                    var img = kv.Value.GetComponent<Image>();
-                    if (img != null)
-                        img.color = active
-                            ? new Color(0.06f, 0.52f, 0.68f, 1f)
-                            : new Color(0.11f, 0.18f, 0.28f, 0.94f);
-                }
-                if (_locationButtonLabels.TryGetValue(kv.Key, out var lbl) && lbl != null)
-                {
-                    lbl.color = active ? Color.white : new Color(0.80f, 0.90f, 0.98f, 0.92f);
-                }
-            }
+                SetTabActive(kv.Value, string.Equals(kv.Key, locKey, System.StringComparison.OrdinalIgnoreCase));
         }
 
         private void OnActiveToolChanged(CrimeSceneTool activeTool)
         {
-            foreach (var kv in _toolButtons)
-            {
-                bool active = kv.Key == activeTool;
-                if (kv.Value != null)
-                {
-                    var img = kv.Value.GetComponent<Image>();
-                    if (img != null)
-                        img.color = active
-                            ? new Color(0.06f, 0.56f, 0.72f, 1f)
-                            : new Color(0.10f, 0.16f, 0.25f, 0.95f);
-                }
-                if (_toolButtonLabels.TryGetValue(kv.Key, out var lbl) && lbl != null)
-                {
-                    lbl.color = active ? Color.white : new Color(0.84f, 0.92f, 1f, 0.92f);
-                }
-            }
+            foreach (var kv in _toolButtons) SetTabActive(kv.Value, kv.Key == activeTool);
         }
 
         private void ApplyResponsiveCrimeSceneLayout(bool force)
@@ -1426,6 +1291,7 @@ namespace ForensicLab.UI
 
             bool isPortrait = IsPortrait;
             float belowTopBar = GetTopBarBottomOffset(isPortrait) + 8f;
+            float bannerHeight = GetBannerHeight(isPortrait);
             GamePhase currentPhase = GameStateManager.Instance != null
                 ? GameStateManager.Instance.currentPhase
                 : GamePhase.CrimeSceneExplorationState;
@@ -1438,11 +1304,11 @@ namespace ForensicLab.UI
                     _statusBannerRect.anchorMin = new Vector2(0f, 1f);
                     _statusBannerRect.anchorMax = new Vector2(1f, 1f);
                     _statusBannerRect.pivot = new Vector2(0.5f, 1f);
-                    _statusBannerRect.offsetMin = new Vector2(12f, -(belowTopBar + 44f));
+                    _statusBannerRect.offsetMin = new Vector2(12f, -(belowTopBar + bannerHeight));
                     _statusBannerRect.offsetMax = new Vector2(-12f, -belowTopBar);
                 }
 
-                float afterBanner = belowTopBar + 44f + 8f;
+                float afterBanner = belowTopBar + bannerHeight + 8f;
 
                 // Portrait: Room Switcher spans full width cleanly below StatusBanner
                 if (_locationBarRect != null)
@@ -1450,7 +1316,7 @@ namespace ForensicLab.UI
                     _locationBarRect.anchorMin = new Vector2(0f, 1f);
                     _locationBarRect.anchorMax = new Vector2(1f, 1f);
                     _locationBarRect.pivot = new Vector2(0.5f, 1f);
-                    _locationBarRect.offsetMin = new Vector2(12f, -(afterBanner + 64f));
+                    _locationBarRect.offsetMin = new Vector2(12f, -(afterBanner + LocationBarHeight));
                     _locationBarRect.offsetMax = new Vector2(-12f, -afterBanner);
                 }
 
@@ -1458,14 +1324,14 @@ namespace ForensicLab.UI
                 if (_missionLogRect != null)
                 {
                     float missionTop = currentPhase == GamePhase.CrimeSceneExplorationState
-                        ? afterBanner + 64f + 8f
-                        : (currentPhase == GamePhase.ForensicLabState ? afterBanner + 68f + 10f : afterBanner + 4f);
+                        ? afterBanner + LocationBarHeight + 8f
+                        : (currentPhase == GamePhase.ForensicLabState ? afterBanner + StationTabsHeight + 8f : afterBanner + 4f);
                     _missionLogRect.anchorMin = new Vector2(0f, 1f);
                     _missionLogRect.anchorMax = new Vector2(0f, 1f);
                     _missionLogRect.pivot = new Vector2(0f, 1f);
                     _missionLogRect.anchoredPosition = new Vector2(12f, -missionTop);
-                    _missionLogRect.sizeDelta = new Vector2(360f, 48f);
-                    _missionExpandedHeight = 210f;
+                    _missionLogRect.sizeDelta = new Vector2(340f, MissionRowHeight);
+                    _missionExpandedHeight = 224f;
                 }
 
                 // Bottom Tool Bar: full width with comfortable margins above Bottom Safe Area
@@ -1475,7 +1341,7 @@ namespace ForensicLab.UI
                     _toolDockRect.anchorMax = new Vector2(1f, 0f);
                     _toolDockRect.pivot = new Vector2(0.5f, 0f);
                     _toolDockRect.offsetMin = new Vector2(12f, 12f);
-                    _toolDockRect.offsetMax = new Vector2(-12f, 12f + 94f);
+                    _toolDockRect.offsetMax = new Vector2(-12f, BottomToolBarClearance);
                 }
 
                 // Luminol Timer cleanly above joysticks in Portrait
@@ -1484,7 +1350,7 @@ namespace ForensicLab.UI
                     _luminolTimerRect.anchorMin = new Vector2(0.5f, 0f);
                     _luminolTimerRect.anchorMax = new Vector2(0.5f, 0f);
                     _luminolTimerRect.pivot = new Vector2(0.5f, 0f);
-                    _luminolTimerRect.anchoredPosition = new Vector2(0f, BottomToolBarClearance + 210f);
+                    _luminolTimerRect.anchoredPosition = new Vector2(0f, BottomToolBarClearance + 180f);
                     _luminolTimerRect.sizeDelta = new Vector2(460f, 48f);
                 }
             }
@@ -1516,7 +1382,7 @@ namespace ForensicLab.UI
                         _statusBannerRect.anchorMin = new Vector2(0.285f, 1f);
                         _statusBannerRect.anchorMax = new Vector2(0.985f, 1f);
                         _statusBannerRect.pivot = new Vector2(0.5f, 1f);
-                        _statusBannerRect.offsetMin = new Vector2(0f, -(belowTopBar + 44f));
+                        _statusBannerRect.offsetMin = new Vector2(0f, -(belowTopBar + bannerHeight));
                         _statusBannerRect.offsetMax = new Vector2(0f, -belowTopBar);
                     }
                 }
@@ -1530,18 +1396,18 @@ namespace ForensicLab.UI
                     _missionLogRect.anchorMax = new Vector2(0f, 1f);
                     _missionLogRect.pivot = new Vector2(0f, 1f);
                     _missionLogRect.anchoredPosition = new Vector2(14f, -missionTop);
-                    _missionLogRect.sizeDelta = new Vector2(360f, 48f);
+                    _missionLogRect.sizeDelta = new Vector2(340f, MissionRowHeight);
                     _missionExpandedHeight = 220f;
                 }
 
                 // Bottom Tool Bar: cleanly spaced horizontal dock above Bottom Safe Area
                 if (_toolDockRect != null)
                 {
-                    _toolDockRect.anchorMin = new Vector2(0f, 0f);
-                    _toolDockRect.anchorMax = new Vector2(1f, 0f);
+                    _toolDockRect.anchorMin = new Vector2(0.5f, 0f);
+                    _toolDockRect.anchorMax = new Vector2(0.5f, 0f);
                     _toolDockRect.pivot = new Vector2(0.5f, 0f);
-                    _toolDockRect.offsetMin = new Vector2(36f, 12f);
-                    _toolDockRect.offsetMax = new Vector2(-36f, 12f + 94f);
+                    _toolDockRect.offsetMin = new Vector2(-450f, 12f);
+                    _toolDockRect.offsetMax = new Vector2(450f, BottomToolBarClearance);
                 }
 
                 if (_luminolTimerRect != null)
@@ -1556,49 +1422,49 @@ namespace ForensicLab.UI
 
             if (_locationContentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_locationContentRect);
             if (_toolContentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_toolContentRect);
-            if (_locationScrollRect != null) _locationScrollRect.horizontalNormalizedPosition = 0f;
-            if (_toolScrollRect != null) _toolScrollRect.horizontalNormalizedPosition = 0f;
         }
 
         private void BuildInspectionModal()
         {
             _inspectModal = CreateGlassPanel(_hudRoot, "InspectCard", new Vector2(0.50f, 0.18f), new Vector2(0.96f, 0.80f), Vector2.zero, Vector2.zero, amberBorder: true);
-            AttachPopupAnimator(_inspectModal, withBackdrop: true);
+            AttachPopupAnimator(_inspectModal, withBackdrop: true).backdropAlpha = 0.25f; // the 3D item must stay visible
 
-            _inspectLocText = CreateText(_inspectModal.transform, "Loc", "LOCATION", 20, FontStyle.Bold, _accentCyan, TextAnchor.MiddleLeft);
-            SetRect(_inspectLocText.rectTransform, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+            _inspectModal.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.12f, 1f);
+            var info = new GameObject("Info", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            info.transform.SetParent(_inspectModal.transform, false);
+            SetRect(info.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(28f, 112f), new Vector2(-28f, -26f));
+            var infoLayout = info.GetComponent<VerticalLayoutGroup>();
+            infoLayout.spacing = 14f;
+            infoLayout.childControlWidth = infoLayout.childControlHeight = true;
+            infoLayout.childForceExpandHeight = false;
 
-            _inspectTitleText = CreateText(_inspectModal.transform, "Title", "Evidence Item", 30, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
-            _inspectTitleText.resizeTextForBestFit = true; _inspectTitleText.resizeTextMinSize = 22; _inspectTitleText.resizeTextMaxSize = 30;
-            SetRect(_inspectTitleText.rectTransform, new Vector2(0.05f, 0.76f), new Vector2(0.95f, 0.87f), Vector2.zero, Vector2.zero);
+            _inspectLocText = CreateText(info.transform, "Loc", "LOCATION", 20, FontStyle.Bold, _accentCyan, TextAnchor.MiddleLeft);
 
-            _inspectWrittenText = CreateText(_inspectModal.transform, "Written", "", 21, FontStyle.Italic, new Color(1f, 0.96f, 0.82f), TextAnchor.UpperLeft);
-            _inspectWrittenText.resizeTextForBestFit = true; _inspectWrittenText.resizeTextMinSize = 17; _inspectWrittenText.resizeTextMaxSize = 21;
-            SetRect(_inspectWrittenText.rectTransform, new Vector2(0.05f, 0.44f), new Vector2(0.95f, 0.74f), Vector2.zero, Vector2.zero);
+            _inspectTitleText = CreateText(info.transform, "Title", "Evidence Item", 30, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
 
-            _inspectStatementText = CreateText(_inspectModal.transform, "Statement", "", 20, FontStyle.Normal, Color.white, TextAnchor.UpperLeft);
-            _inspectStatementText.resizeTextForBestFit = true; _inspectStatementText.resizeTextMinSize = 16; _inspectStatementText.resizeTextMaxSize = 20;
-            SetRect(_inspectStatementText.rectTransform, new Vector2(0.05f, 0.20f), new Vector2(0.95f, 0.42f), Vector2.zero, Vector2.zero);
+            _inspectWrittenText = CreateText(info.transform, "Written", "", 21, FontStyle.Italic, new Color(1f, 0.96f, 0.82f), TextAnchor.UpperLeft);
 
-            var tagBtn = CreateButton(_inspectModal.transform, "TagBtn", "TAG & BAG", new Color(0.12f, 0.48f, 0.28f), Color.white, () =>
+            _inspectStatementText = CreateText(info.transform, "Statement", "", 20, FontStyle.Normal, Color.white, TextAnchor.UpperLeft);
+
+            var tagBtn = CreateIconButton(_inspectModal.transform, "TagBtn", UIIcon.Bag, "TAG & BAG", new Color(0.10f, 0.56f, 0.36f), Color.white, () =>
             {
                 var src = ItemInspectionController.Instance?.GetSourceInteractable();
                 if (src != null) toolController?.TryTagEvidence(src);
                 ItemInspectionController.Instance?.CloseInspection();
             }, 21);
-            SetRect(tagBtn.GetComponent<RectTransform>(), new Vector2(0.05f, 0.04f), new Vector2(0.34f, 0.17f), Vector2.zero, Vector2.zero);
+            SetRect(tagBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.34f, 0f), new Vector2(24f, 22f), new Vector2(-6f, 94f));
             _inspectTagBtn = tagBtn.gameObject;
 
-            var labBtn = CreateButton(_inspectModal.transform, "OpenLabBtn", "OPEN IN LAB", new Color(0.45f, 0.32f, 0.08f), _accentAmber, () =>
+            var labBtn = CreateIconButton(_inspectModal.transform, "OpenLabBtn", UIIcon.Lab, "TO LAB", new Color(0.45f, 0.32f, 0.08f), _accentAmber, () =>
             {
                 var ev = ItemInspectionController.Instance?.CurrentEvidence;
                 ItemInspectionController.Instance?.CloseInspection();
                 if (ev != null) GameStateManager.Instance?.SelectLabStation(ev.targetStation);
             }, 21);
-            SetRect(labBtn.GetComponent<RectTransform>(), new Vector2(0.36f, 0.04f), new Vector2(0.65f, 0.17f), Vector2.zero, Vector2.zero);
+            SetRect(labBtn.GetComponent<RectTransform>(), new Vector2(0.34f, 0f), new Vector2(0.67f, 0f), new Vector2(6f, 22f), new Vector2(-6f, 94f));
 
             var closeBtn = CreateButton(_inspectModal.transform, "PutDownBtn", "PUT DOWN", new Color(0.22f, 0.26f, 0.34f), Color.white, () => ItemInspectionController.Instance?.CloseInspection(), 21);
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.67f, 0.04f), new Vector2(0.95f, 0.17f), Vector2.zero, Vector2.zero);
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.67f, 0f), new Vector2(1f, 0f), new Vector2(6f, 22f), new Vector2(-24f, 94f));
 
             _inspectModal.SetActive(false);
         }
@@ -1678,8 +1544,8 @@ namespace ForensicLab.UI
             // 1. Suspect Selector Strip (Horizontal ScrollRect)
             var susBar = CreateGlassPanel(_interrogatePanel.transform, "SuspectTabBar", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             susBar.GetComponent<Image>().color = new Color(0.06f, 0.11f, 0.19f, 0.90f);
-            AddLayoutElement(susBar, minHeight: 62f, preferredHeight: 64f);
-            _interrogateSuspectScrollRect = CreateHorizontalScrollStrip(susBar.transform, "SuspectTabScroll", spacing: 10f, padLeft: 8, padRight: 8, padTop: 5, padBottom: 5, out _interrogateSuspectContent);
+            AddLayoutElement(susBar, minHeight: 72f, preferredHeight: 72f);
+            _interrogateSuspectContent = CreateEvenStrip(susBar.transform, "SuspectTabs", 6f, 6);
             RefreshInterrogateSuspectButtons();
 
             // 2. Uncovered Motive Summary Strip (auto-wraps cleanly)
@@ -1693,7 +1559,7 @@ namespace ForensicLab.UI
             motiveVlg.childForceExpandHeight = false;
             AddLayoutElement(motiveBox, minHeight: 46f);
 
-            _interrogateMotiveText = CreateText(motiveBox.transform, "MotiveSummary", "No extra motives uncovered yet — ask branching questions!", 19, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
+            _interrogateMotiveText = CreateText(motiveBox.transform, "MotiveSummary", "No extra motives uncovered yet — ask branching questions!", 20, FontStyle.Normal, _accentAmber, TextAnchor.MiddleLeft);
             _interrogateMotiveText.resizeTextForBestFit = false;
             _interrogateMotiveText.lineSpacing = 1.15f;
             AddLayoutElement(_interrogateMotiveText.gameObject, minHeight: 30f);
@@ -1715,26 +1581,31 @@ namespace ForensicLab.UI
             // 4. Dialogue Choices Strip (Horizontal ScrollRect with large touch-friendly buttons)
             var choicesBar = CreateGlassPanel(_interrogatePanel.transform, "DialogueChoicesBar", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             choicesBar.GetComponent<Image>().color = new Color(0.06f, 0.11f, 0.18f, 0.88f);
-            AddLayoutElement(choicesBar, minHeight: 72f, preferredHeight: 74f);
-            _interrogateChoicesScrollRect = CreateHorizontalScrollStrip(choicesBar.transform, "DialogueChoicesScroll", spacing: 12f, padLeft: 8, padRight: 8, padTop: 6, padBottom: 6, out _interrogateChoicesContent);
+            AddLayoutElement(choicesBar, minHeight: 148f, preferredHeight: 148f).flexibleHeight = 0f;
+            var choicesVlg = choicesBar.AddComponent<VerticalLayoutGroup>();
+            choicesVlg.padding = new RectOffset(8, 8, 8, 8);
+            choicesVlg.spacing = 8f;
+            choicesVlg.childControlWidth = choicesVlg.childControlHeight = true;
+            choicesVlg.childForceExpandHeight = false;
+            var askRow = CreateRow(choicesBar.transform, "AskRow", 62f, 8f).transform;
 
-            CreateSingleLinePillButton(_interrogateChoicesContent, "Ask_IncidentTime", "ASK ABOUT 8:00 PM", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
+            _askTimeLabel = CreateButton(askRow, "Ask_IncidentTime", "ASK ABOUT 8:00 PM", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
             {
                 _presentEvidenceOpen = false;
                 InterrogationController.Instance?.AskAboutIncidentTime();
                 RefreshInterrogationMotiveLabel();
                 RefreshInterrogationButtons();
-            }, fontSize: 20, minWidth: 230f, minHeight: 58f, padX: 22, isTabButton: false, out _askTimeLabel);
+            }, 20).GetComponentInChildren<Text>();
 
-            CreateSingleLinePillButton(_interrogateChoicesContent, "Ask_KeyLocation", "ASK ABOUT FUME HOOD", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
+            _askLocationLabel = CreateButton(askRow, "Ask_KeyLocation", "ASK ABOUT FUME HOOD", new Color(0.14f, 0.28f, 0.44f), _accentCyan, () =>
             {
                 _presentEvidenceOpen = false;
                 InterrogationController.Instance?.AskAboutKeyLocation();
                 RefreshInterrogationMotiveLabel();
                 RefreshInterrogationButtons();
-            }, fontSize: 20, minWidth: 250f, minHeight: 58f, padX: 22, isTabButton: false, out _askLocationLabel);
+            }, 20).GetComponentInChildren<Text>();
 
-            _togglePresentEvidenceBtn = CreateSingleLinePillButton(_interrogateChoicesContent, "Toggle_PresentEvidence", "PRESENT EVIDENCE ▸", new Color(0.46f, 0.26f, 0.06f), _accentAmber, () =>
+            _togglePresentEvidenceBtn = CreateButton(choicesBar.transform, "Toggle_PresentEvidence", "PRESENT EVIDENCE ▸", new Color(0.46f, 0.26f, 0.06f), _accentAmber, () =>
             {
                 _presentEvidenceOpen = !_presentEvidenceOpen;
                 RefreshInterrogationButtons();
@@ -1751,7 +1622,9 @@ namespace ForensicLab.UI
                         LayoutRebuilder.ForceRebuildLayoutImmediate(_interrogateDialogueContent);
                     }
                 }
-            }, fontSize: 20, minWidth: 240f, minHeight: 58f, padX: 22, isTabButton: false, out _togglePresentEvidenceLabel);
+            }, 20);
+            _togglePresentEvidenceLabel = _togglePresentEvidenceBtn.GetComponentInChildren<Text>();
+            AddLayoutElement(_togglePresentEvidenceBtn.gameObject, minHeight: 62f, preferredHeight: 62f);
 
             // 5. Suspect Evidence Cards Drawer (Vertical ScrollRect when "PRESENT EVIDENCE" is open)
             _confrontSectionGo = CreateGlassPanel(_interrogatePanel.transform, "ConfrontEvidenceDrawer", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, amberBorder: true);
@@ -1779,20 +1652,18 @@ namespace ForensicLab.UI
             Vector2 safeMax = new Vector2(sa.xMax / sw, sa.yMax / sh);
             bool isPortrait = sh > sw;
 
-            float canvasW = canvasRt != null && canvasRt.rect.width > 1f ? canvasRt.rect.width : (isPortrait ? 1080f : 1920f);
             float canvasH = canvasRt != null && canvasRt.rect.height > 1f ? canvasRt.rect.height : (isPortrait ? 1920f : 1080f);
 
-            float leftSafeInset = safeMin.x * canvasW;
-            float rightSafeInset = (1f - safeMax.x) * canvasW;
-            float bottomSafeInset = safeMin.y * canvasH;
-            float topSafeInset = (1f - safeMax.y) * canvasH;
-            float topClearance = topSafeInset + 154f;
+            // The panel lies in the safe area already, so it needs no insets of its own
+            const float leftSafeInset = 0f, rightSafeInset = 0f, bottomSafeInset = 0f;
+            canvasH *= safeMax.y - safeMin.y;
+            float topClearance = GetBelowBanner(isPortrait);
 
             if (isPortrait)
             {
                 // Portrait: Bottom ~48% of Safe Area, leaving upper half clear for large 3D suspect
                 float safeHeight = canvasH - topClearance - bottomSafeInset;
-                float panelHeight = Mathf.Clamp(safeHeight * 0.50f, 480f, canvasH * 0.49f);
+                float panelHeight = Mathf.Clamp(safeHeight * 0.55f, 560f, canvasH * 0.56f);
                 _interrogatePanelRect.anchorMin = new Vector2(0f, 0f);
                 _interrogatePanelRect.anchorMax = new Vector2(1f, 0f);
                 _interrogatePanelRect.pivot = new Vector2(0.5f, 0f);
@@ -1822,11 +1693,8 @@ namespace ForensicLab.UI
             }
 
             if (_interrogateSuspectContent != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_interrogateSuspectContent);
-            if (_interrogateChoicesContent != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_interrogateChoicesContent);
             if (_interrogateDialogueContent != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_interrogateDialogueContent);
             if (_confrontContentRect != null && _presentEvidenceOpen) LayoutRebuilder.ForceRebuildLayoutImmediate(_confrontContentRect);
-            if (_interrogateSuspectScrollRect != null) _interrogateSuspectScrollRect.horizontalNormalizedPosition = 0f;
-            if (_interrogateChoicesScrollRect != null) _interrogateChoicesScrollRect.horizontalNormalizedPosition = 0f;
         }
 
         private void RefreshInterrogationMotiveLabel()
@@ -1851,27 +1719,16 @@ namespace ForensicLab.UI
             {
                 var s = suspects[i];
                 bool isSelected = s.suspectId == activeId;
-                Color bg = isSelected ? new Color(0.06f, 0.52f, 0.68f, 1f) : new Color(0.12f, 0.22f, 0.34f, 0.96f);
-                var btn = CreateSingleLinePillButton(
-                    _interrogateSuspectContent,
-                    $"Int_{s.suspectId}",
-                    s.fullName,
-                    bg,
-                    Color.white,
-                    () =>
-                    {
-                        _presentEvidenceOpen = false;
-                        InterrogationController.Instance?.SelectSuspect(s.suspectId);
-                        RefreshInterrogateSuspectButtons();
-                        RefreshInterrogationMotiveLabel();
-                        RefreshInterrogationButtons();
-                    },
-                    fontSize: 21,
-                    minWidth: 190f,
-                    minHeight: 50f,
-                    padX: 22,
-                    isTabButton: true,
-                    out _);
+                var btn = CreateButton(_interrogateSuspectContent, $"Int_{s.suspectId}", s.fullName, Color.white, Color.white, () =>
+                {
+                    _presentEvidenceOpen = false;
+                    InterrogationController.Instance?.SelectSuspect(s.suspectId);
+                    RefreshInterrogateSuspectButtons();
+                    RefreshInterrogationMotiveLabel();
+                    RefreshInterrogationButtons();
+                }, 20, isTabButton: true);
+                ShareWidth(btn);
+                SetTabActive(btn, isSelected);
                 _interrogateSuspectButtons[s.suspectId] = btn;
             }
             LayoutRebuilder.ForceRebuildLayoutImmediate(_interrogateSuspectContent);
@@ -1990,6 +1847,7 @@ namespace ForensicLab.UI
         private void BuildLabPanel()
         {
             _labPanel = new GameObject("ForensicLabPanel", typeof(RectTransform));
+            LabWorldLabel3D.CollectHudRects = CollectLabHudRects;
             _labPanel.transform.SetParent(_hudRoot, false);
             SetRect(_labPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
@@ -1998,81 +1856,26 @@ namespace ForensicLab.UI
             _stationTabBarRect = tabBar.GetComponent<RectTransform>();
             SetRect(_stationTabBarRect, new Vector2(0.280f, 1f), new Vector2(0.985f, 1f), new Vector2(0f, -220f), new Vector2(0f, -152f));
 
-            var tabScrollGo = new GameObject("StationTabScrollView", typeof(RectTransform), typeof(ScrollRect));
-            tabScrollGo.transform.SetParent(tabBar.transform, false);
-            SetRect(tabScrollGo.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
-            _stationTabScrollRect = tabScrollGo.GetComponent<ScrollRect>();
-            _stationTabScrollRect.horizontal = true;
-            _stationTabScrollRect.vertical = false;
-            _stationTabScrollRect.movementType = ScrollRect.MovementType.Elastic;
-            _stationTabScrollRect.elasticity = 0.1f;
-            _stationTabScrollRect.inertia = true;
-            _stationTabScrollRect.decelerationRate = 0.135f;
-            _stationTabScrollRect.scrollSensitivity = 32f;
-
-            var tabViewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
-            tabViewport.transform.SetParent(tabScrollGo.transform, false);
-            SetRect(tabViewport.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            var tabVpImg = tabViewport.GetComponent<Image>();
-            tabVpImg.color = Color.white;
-            tabVpImg.raycastTarget = true;
-            tabViewport.GetComponent<Mask>().showMaskGraphic = false;
-            _stationTabScrollRect.viewport = tabViewport.GetComponent<RectTransform>();
-
-            var tabContent = new GameObject("Content", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
-            tabContent.transform.SetParent(tabViewport.transform, false);
-            var tabContentRt = tabContent.GetComponent<RectTransform>();
-            tabContentRt.anchorMin = new Vector2(0f, 0f);
-            tabContentRt.anchorMax = new Vector2(0f, 1f);
-            tabContentRt.pivot = new Vector2(0f, 0.5f);
-            tabContentRt.anchoredPosition = Vector2.zero;
-            tabContentRt.sizeDelta = Vector2.zero;
-
-            var tabHlg = tabContent.GetComponent<HorizontalLayoutGroup>();
-            tabHlg.spacing = 10f;
-            tabHlg.padding = new RectOffset(4, 4, 2, 2);
-            tabHlg.childAlignment = TextAnchor.MiddleLeft;
-            tabHlg.childControlWidth = true;
-            tabHlg.childControlHeight = true;
-            tabHlg.childForceExpandWidth = false;
-            tabHlg.childForceExpandHeight = true;
-
-            var tabFitter = tabContent.GetComponent<ContentSizeFitter>();
-            tabFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            tabFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
-            _stationTabScrollRect.content = tabContentRt;
-
-            var stations = new (string label, LabStationType type)[]
+            var tabStrip = CreateEvenStrip(tabBar.transform, "StationTabStrip", 5f, 6);
+            var stations = new (string label, UIIcon icon, LabStationType type)[]
             {
-                ("A: INK LAB", LabStationType.Chromatography),
-                ("B: FLAME & ACID", LabStationType.FlameTest),
-                ("C: DNA GEL", LabStationType.GelElectrophoresis),
-                ("D: BLOOD TYPE", LabStationType.BloodTyping),
-                ("E: SPATTER & TIME", LabStationType.ForensicMath),
-                ("F: FINGERPRINTS", LabStationType.FingerprintMatcher)
+                ("INK", UIIcon.Strip, LabStationType.Chromatography),
+                ("FLAME", UIIcon.Flame, LabStationType.FlameTest),
+                ("DNA", UIIcon.Dna, LabStationType.GelElectrophoresis),
+                ("BLOOD", UIIcon.Drop, LabStationType.BloodTyping),
+                ("TIME", UIIcon.Clock, LabStationType.ForensicMath),
+                ("PRINTS", UIIcon.Fingerprint, LabStationType.FingerprintMatcher)
             };
             _stationTabButtons.Clear();
-            for (int i = 0; i < stations.Length; i++)
+            foreach (var st in stations)
             {
-                var st = stations[i];
-                var btn = CreateHorizontalTabPill(
-                    tabContent.transform,
-                    $"Tab_{st.type}",
-                    st.label,
-                    new Color(0.10f, 0.17f, 0.28f, 0.95f),
-                    Color.white,
-                    () => GameStateManager.Instance?.SelectLabStation(st.type),
-                    isTabButton: true);
+                var btn = CreateIconButton(tabStrip, $"Tab_{st.type}", st.icon, st.label, Color.white, Color.white,
+                    () => GameStateManager.Instance?.SelectLabStation(st.type), 16, iconOnTop: true, isTabButton: true);
+                ShareWidth(btn);
                 _stationTabButtons[st.type] = btn;
             }
-            CreateHorizontalTabPill(
-                tabContent.transform,
-                "ResetCamBtn",
-                "RESET VIEW",
-                new Color(0.14f, 0.26f, 0.38f, 0.95f),
-                _accentCyan,
-                () => ForensicLabCameraController.Instance?.ResetView(),
-                isTabButton: false);
+            ShareWidth(CreateIconButton(tabStrip, "ResetCamBtn", UIIcon.Reset, "VIEW", new Color(0.10f, 0.22f, 0.30f, 0.95f), _accentCyan,
+                () => ForensicLabCameraController.Instance?.ResetView(), 16, iconOnTop: true));
 
             // 2. Unified Adaptive Lab Controls Panel (Bottom Sheet in Portrait / Right Docked Panel in Landscape)
             var controlCard = CreateGlassPanel(_labPanel.transform, "LabControlCard", new Vector2(0.635f, 0.02f), new Vector2(0.985f, 1f), Vector2.zero, Vector2.zero);
@@ -2189,6 +1992,7 @@ namespace ForensicLab.UI
             for (int i = 0; i < 3; i++)
             {
                 var stepRow = CreateRow(stepsBox.transform, $"StepRow_{i}", 44f, 10f);
+                stepRow.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false; // keeps the number badges round
 
                 var badgeGo = new GameObject($"StepBadge_{i}", typeof(RectTransform), typeof(Image));
                 badgeGo.transform.SetParent(stepRow.transform, false);
@@ -2201,7 +2005,7 @@ namespace ForensicLab.UI
                 _stepBadgeLabels[i] = CreateText(badgeGo.transform, "Num", $"{i + 1}", 20, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
                 SetRect(_stepBadgeLabels[i].rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-                _stepTitleTexts[i] = CreateText(stepRow.transform, $"StepTitle_{i}", $"Step {i + 1}", 20, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+                _stepTitleTexts[i] = CreateText(stepRow.transform, $"StepTitle_{i}", $"Step {i + 1}", 20, FontStyle.Normal, Color.white, TextAnchor.MiddleLeft);
                 _stepTitleTexts[i].resizeTextForBestFit = false;
                 AddLayoutElement(_stepTitleTexts[i].gameObject, minHeight: 40f, flexibleWidth: 1f);
             }
@@ -2234,7 +2038,7 @@ namespace ForensicLab.UI
             coachVlg.childControlWidth = true; coachVlg.childControlHeight = true;
             coachVlg.childForceExpandWidth = true; coachVlg.childForceExpandHeight = false;
 
-            _formulaCoachText = CreateText(_formulaCoachBanner.transform, "CoachText", "FORMULA COACH: Rf = D_pigment / D_solvent", 20, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
+            _formulaCoachText = CreateText(_formulaCoachBanner.transform, "CoachText", "FORMULA COACH: Rf = D_pigment / D_solvent", 20, FontStyle.Normal, _accentAmber, TextAnchor.MiddleLeft);
             _formulaCoachText.resizeTextForBestFit = false;
             AddLayoutElement(_formulaCoachText.gameObject, minHeight: 36f);
 
@@ -2251,52 +2055,23 @@ namespace ForensicLab.UI
             _whatIsHappeningHeaderText.resizeTextForBestFit = false;
             AddLayoutElement(_whatIsHappeningHeaderText.gameObject, minHeight: 28f);
 
-            _whatIsHappeningText = CreateText(happeningBanner.transform, "HapBody", "Select a station step above or interact with the highlighted 3D equipment!", 20, FontStyle.Bold, Color.white, TextAnchor.UpperLeft);
+            _whatIsHappeningText = CreateText(happeningBanner.transform, "HapBody", "Select a station step above or interact with the highlighted 3D equipment!", 20, FontStyle.Normal, Color.white, TextAnchor.UpperLeft);
             _whatIsHappeningText.resizeTextForBestFit = false;
             AddLayoutElement(_whatIsHappeningText.gameObject, minHeight: 44f);
 
             // 1-Click "Why Does This Matter?" Popover Card (parented to _labPanel so it never clips inside ScrollRect)
-            _whyMatterTooltip = CreateGlassPanel(_labPanel.transform, "WhyMatterTooltip", new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.74f), Vector2.zero, Vector2.zero, amberBorder: true);
-            _whyMatterTooltip.GetComponent<Image>().color = new Color(0.05f, 0.15f, 0.24f, 0.98f);
+            _whyMatterTooltip = CreateGlassPanel(_labPanel.transform, "WhyMatterTooltip", new Vector2(0.06f, 0.5f), new Vector2(0.94f, 0.5f), Vector2.zero, new Vector2(0f, 270f), amberBorder: true);
+            _whyMatterTooltip.GetComponent<Image>().color = new Color(0.05f, 0.15f, 0.24f, 1f);
             AttachPopupAnimator(_whyMatterTooltip, withBackdrop: true);
             var wtHdr = CreateText(_whyMatterTooltip.transform, "WtHdr", "WHY THIS MATTERS IN FORENSICS", 22, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
             wtHdr.resizeTextForBestFit = true; wtHdr.resizeTextMinSize = 17; wtHdr.resizeTextMaxSize = 22;
-            SetRect(wtHdr.rectTransform, new Vector2(0.04f, 0.80f), new Vector2(0.80f, 0.96f), Vector2.zero, Vector2.zero);
+            SetRect(wtHdr.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(28f, -78f), new Vector2(-92f, -18f));
             var wtClose = CreateButton(_whyMatterTooltip.transform, "CloseWhy", "X", new Color(0.45f, 0.15f, 0.18f), Color.white, () => CloseModal(_whyMatterTooltip), 22);
-            SetRect(wtClose.GetComponent<RectTransform>(), new Vector2(0.83f, 0.80f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero);
+            SetRect(wtClose.GetComponent<RectTransform>(), Vector2.one, Vector2.one, new Vector2(-78f, -76f), new Vector2(-18f, -16f));
             _whyMatterText = CreateText(_whyMatterTooltip.transform, "WtBody", "", 21, FontStyle.Normal, Color.white, TextAnchor.UpperLeft);
             _whyMatterText.resizeTextForBestFit = true; _whyMatterText.resizeTextMinSize = 16; _whyMatterText.resizeTextMaxSize = 21;
-            SetRect(_whyMatterText.rectTransform, new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.78f), Vector2.zero, Vector2.zero);
+            SetRect(_whyMatterText.rectTransform, Vector2.zero, Vector2.one, new Vector2(28f, 20f), new Vector2(-28f, -90f));
             _whyMatterTooltip.SetActive(false);
-        }
-
-        private Button CreateHorizontalTabPill(Transform parent, string name, string label, Color bgColor, Color textColor, UnityEngine.Events.UnityAction onClick, bool isTabButton)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            img.sprite = ProceduralUITextures.GetPillBadgeSprite();
-            img.type = Image.Type.Sliced;
-            img.color = bgColor;
-
-            var btn = go.GetComponent<Button>();
-            var tactile = go.AddComponent<TactileGameButton>();
-            if (isTabButton)
-            {
-                tactile.playClickSound = false;
-                btn.onClick.AddListener(() => ForensicAudioManager.Instance?.PlayTabSwitch());
-            }
-            if (onClick != null) btn.onClick.AddListener(onClick);
-
-            var txt = CreateText(go.transform, "Label", label, 20, FontStyle.Bold, textColor, TextAnchor.MiddleCenter);
-            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-            txt.verticalOverflow = VerticalWrapMode.Overflow;
-            txt.resizeTextForBestFit = false;
-            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(18f, 4f), new Vector2(-18f, -4f));
-
-            float pillWidth = Mathf.Max(132f, Mathf.Ceil(txt.preferredWidth) + 46f);
-            AddLayoutElement(go, minWidth: pillWidth, preferredWidth: pillWidth, minHeight: 52f, preferredHeight: 54f, flexibleWidth: 0f);
-            return btn;
         }
 
         private static LayoutElement AddLayoutElement(GameObject go, float minWidth = -1f, float preferredWidth = -1f, float minHeight = -1f, float preferredHeight = -1f, float flexibleWidth = -1f)
@@ -2351,7 +2126,7 @@ namespace ForensicLab.UI
         {
             var p = CreateStationSubPanel(parent, LabStationType.Chromatography, "STATION A: PAPER CHROMATOGRAPHY (Rf = D_pigment / D_solvent)");
 
-            var row1 = CreateRow(p.transform, "ActionRow", 58f, 10f);
+            var row1 = CreateRow(p.transform, "ActionRow", 64f, 10f);
             CreateButton(row1.transform, "DipBtn", "1. DIP STRIPS IN SOLVENT", new Color(0.12f, 0.35f, 0.52f), Color.white, () => chromatographyStation?.DipStripsInSolvent(), 20);
             CreateButton(row1.transform, "ResetBtn", "RESET STRIPS", new Color(0.25f, 0.25f, 0.3f), Color.white, () => chromatographyStation?.ResetStation(), 20);
 
@@ -2379,14 +2154,14 @@ namespace ForensicLab.UI
         {
             var p = CreateStationSubPanel(parent, LabStationType.FlameTest, "STATION B: TOXICOLOGY FLAME & ACID TEST");
 
-            var row1 = CreateRow(p.transform, "Row1", 58f, 10f);
+            var row1 = CreateRow(p.transform, "Row1", 64f, 10f);
             CreateButton(row1.transform, "BurnerBtn", "1. TOGGLE BURNER", new Color(0.12f, 0.35f, 0.55f), Color.white, () => flameTestStation?.ToggleBurner(), 20);
             CreateButton(row1.transform, "DipLoopBtn", "2. DIP IN POWDER", new Color(0.18f, 0.28f, 0.42f), Color.white, () => flameTestStation?.DipWireLoopInPowder(), 20);
 
             var b3 = CreateButton(p.transform, "FlameBtn", "3. HOLD LOOP IN FLAME", new Color(0.55f, 0.26f, 0.10f), Color.white, () => flameTestStation?.HoldLoopOverFlame(), 20);
-            AddLayoutElement(b3.gameObject, minHeight: 58f, preferredHeight: 58f);
+            AddLayoutElement(b3.gameObject, minHeight: 64f, preferredHeight: 64f);
 
-            var row3 = CreateRow(p.transform, "Row3", 58f, 10f);
+            var row3 = CreateRow(p.transform, "Row3", 64f, 10f);
             CreateButton(row3.transform, "LitmusBtn", "4. TEST pH LITMUS", new Color(0.22f, 0.32f, 0.24f), Color.white, () => flameTestStation?.TestLitmusPH(), 20);
             CreateButton(row3.transform, "AcidBtn", "5. DROP HCl ACID", new Color(0.32f, 0.24f, 0.42f), Color.white, () => flameTestStation?.DropHydrochloricAcid(), 20);
 
@@ -2394,11 +2169,11 @@ namespace ForensicLab.UI
             lbl.resizeTextForBestFit = false;
             AddLayoutElement(lbl.gameObject, minHeight: 34f);
 
-            var ionRow1 = CreateRow(p.transform, "IonRow1", 58f, 10f);
+            var ionRow1 = CreateRow(p.transform, "IonRow1", 64f, 10f);
             CreateButton(ionRow1.transform, "Ion_0", "Na+ (Yellow)", new Color(0.14f, 0.22f, 0.32f), Color.white, () => flameTestStation?.SubmitIonIdentification(ChemicalIonType.Sodium_Na), 20);
             CreateButton(ionRow1.transform, "Ion_1", "Cu2+ (Green)", new Color(0.14f, 0.22f, 0.32f), Color.white, () => flameTestStation?.SubmitIonIdentification(ChemicalIonType.Copper_Cu), 20);
 
-            var ionRow2 = CreateRow(p.transform, "IonRow2", 58f, 10f);
+            var ionRow2 = CreateRow(p.transform, "IonRow2", 64f, 10f);
             CreateButton(ionRow2.transform, "Ion_2", "K+ (Lilac)", new Color(0.14f, 0.22f, 0.32f), Color.white, () => flameTestStation?.SubmitIonIdentification(ChemicalIonType.Potassium_K), 20);
             CreateButton(ionRow2.transform, "Ion_3", "Ca2+ (Red)", new Color(0.14f, 0.22f, 0.32f), Color.white, () => flameTestStation?.SubmitIonIdentification(ChemicalIonType.Calcium_Ca), 20);
         }
@@ -2408,9 +2183,9 @@ namespace ForensicLab.UI
             var p = CreateStationSubPanel(parent, LabStationType.GelElectrophoresis, "STATION C: DNA GEL ELECTROPHORESIS");
 
             var b1 = CreateButton(p.transform, "PipetteBtn", "1. MICROPIPETTE LOAD WELLS", new Color(0.14f, 0.34f, 0.52f), Color.white, () => gelStation?.LoadSamplesWithMicropipette(), 20);
-            AddLayoutElement(b1.gameObject, minHeight: 58f, preferredHeight: 58f);
+            AddLayoutElement(b1.gameObject, minHeight: 64f, preferredHeight: 64f);
 
-            var row2 = CreateRow(p.transform, "PowerUVRow", 58f, 10f);
+            var row2 = CreateRow(p.transform, "PowerUVRow", 64f, 10f);
             CreateButton(row2.transform, "PowerBtn", "2. TOGGLE 100V DC", new Color(0.55f, 0.22f, 0.15f), Color.white, () => gelStation?.TogglePowerSupply100V(), 20);
             CreateButton(row2.transform, "UVBtn", "3. UV TRANSILLUMINATOR", new Color(0.32f, 0.16f, 0.56f), Color.white, () => gelStation?.ToggleUVTransilluminator(), 20);
 
@@ -2425,7 +2200,7 @@ namespace ForensicLab.UI
         {
             var p = CreateStationSubPanel(parent, LabStationType.BloodTyping, "STATION D: BLOOD TYPING & SEROLOGY");
 
-            var dropRow = CreateRow(p.transform, "AntiSeraRow", 58f, 8f);
+            var dropRow = CreateRow(p.transform, "AntiSeraRow", 64f, 8f);
             CreateButton(dropRow.transform, "AntiA", "DROP ANTI-A", new Color(0.45f, 0.12f, 0.16f), Color.white, () => bloodTypingStation?.DropBloodOnAntiA(), 20);
             CreateButton(dropRow.transform, "AntiB", "DROP ANTI-B", new Color(0.14f, 0.30f, 0.52f), Color.white, () => bloodTypingStation?.DropBloodOnAntiB(), 20);
             CreateButton(dropRow.transform, "AntiRh", "DROP ANTI-Rh", new Color(0.28f, 0.34f, 0.18f), Color.white, () => bloodTypingStation?.DropBloodOnAntiRh(), 20);
@@ -2436,8 +2211,8 @@ namespace ForensicLab.UI
 
             // All 8 ABO/Rh types, so every case's answer is selectable (Case 03 is A-)
             var types = (BloodTypeEnum[])System.Enum.GetValues(typeof(BloodTypeEnum));
-            var btRowA = CreateRow(p.transform, "BloodTypeRowA", 58f, 8f);
-            var btRowB = CreateRow(p.transform, "BloodTypeRowB", 58f, 8f);
+            var btRowA = CreateRow(p.transform, "BloodTypeRowA", 64f, 8f);
+            var btRowB = CreateRow(p.transform, "BloodTypeRowB", 64f, 8f);
             for (int i = 0; i < types.Length; i++)
             {
                 var t = types[i];
@@ -2491,7 +2266,7 @@ namespace ForensicLab.UI
             markerGo.GetComponent<Image>().color = _accentAmber;
 
             var verifyBtn = CreateButton(p.transform, "VerifyMathBtn", "VERIFY ANGLE & BREAK ALIBI", new Color(0.12f, 0.45f, 0.30f), Color.white, () => mathCalculator?.SubmitMathAnalysis(), 21);
-            AddLayoutElement(verifyBtn.gameObject, minHeight: 58f, preferredHeight: 58f);
+            AddLayoutElement(verifyBtn.gameObject, minHeight: 64f, preferredHeight: 64f);
             UpdateMathReadout();
         }
 
@@ -2530,11 +2305,11 @@ namespace ForensicLab.UI
         {
             var p = CreateStationSubPanel(parent, LabStationType.FingerprintMatcher, "STATION F: DIGITAL FINGERPRINT AFIS MATCHER");
 
-            var row1 = CreateRow(p.transform, "DustLiftRow", 58f, 10f);
+            var row1 = CreateRow(p.transform, "DustLiftRow", 64f, 10f);
             CreateButton(row1.transform, "DustBtn", "1. DUST POWDER", new Color(0.18f, 0.28f, 0.42f), Color.white, () => fingerprintMatcher?.DustWithMagneticPowder(), 20);
             CreateButton(row1.transform, "LiftBtn", "2. LIFT WITH TAPE", new Color(0.14f, 0.34f, 0.46f), Color.white, () => fingerprintMatcher?.LiftWithTape(), 20);
 
-            var minRow = CreateRow(p.transform, "MinutiaeRow", 58f, 8f);
+            var minRow = CreateRow(p.transform, "MinutiaeRow", 64f, 8f);
             string[] minLabels = { "3a. BIFURCATION", "3b. RIDGE END", "3c. LOOP/WHORL" };
             for (int i = 0; i < 3; i++)
             {
@@ -2551,7 +2326,7 @@ namespace ForensicLab.UI
 
         private void AddSuspectMatchRow(Transform parent, System.Action<string> onSelect)
         {
-            var row = CreateRow(parent, "SuspectMatchRow", 58f, 8f);
+            var row = CreateRow(parent, "SuspectMatchRow", 64f, 8f);
             _suspectMatchRows.Add(row.transform);
             _suspectMatchCallbacks.Add(onSelect);
             PopulateSuspectMatchRow(row.transform, onSelect);
@@ -2569,7 +2344,7 @@ namespace ForensicLab.UI
                 {
                     var s = activeCase.suspects[i];
                     var btn = CreateButton(row, $"SuspectBtn_{s.suspectId}", s.fullName, new Color(0.12f, 0.24f, 0.36f), Color.white, () => onSelect?.Invoke(s.suspectId), 20);
-                    AddLayoutElement(btn.gameObject, minHeight: 54f, preferredHeight: 58f);
+                    AddLayoutElement(btn.gameObject, minHeight: 54f, preferredHeight: 64f);
                 }
             }
         }
@@ -2608,14 +2383,14 @@ namespace ForensicLab.UI
                 if (_isPortraitLayout)
                 {
                     // Full-width horizontal pill bar cleanly below StatusBanner (44f + 8f gap)
-                    float tabTop = belowTopBar + 44f + 8f;
-                    SetRect(_stationTabBarRect, new Vector2(0.015f, 1f), new Vector2(0.985f, 1f), new Vector2(0f, -(tabTop + 68f)), new Vector2(0f, -tabTop));
+                    float tabTop = GetBelowBanner(true);
+                    SetRect(_stationTabBarRect, new Vector2(0.015f, 1f), new Vector2(0.985f, 1f), new Vector2(0f, -(tabTop + StationTabsHeight)), new Vector2(0f, -tabTop));
                 }
                 else
                 {
                     // Docked to the right of MissionLog and below StatusBanner
                     float tabTop = belowTopBar + 52f;
-                    SetRect(_stationTabBarRect, new Vector2(0.280f, 1f), new Vector2(0.985f, 1f), new Vector2(0f, -(tabTop + 68f)), new Vector2(0f, -tabTop));
+                    SetRect(_stationTabBarRect, new Vector2(0.280f, 1f), new Vector2(0.985f, 1f), new Vector2(0f, -(tabTop + StationTabsHeight)), new Vector2(0f, -tabTop));
                 }
             }
 
@@ -2625,6 +2400,25 @@ namespace ForensicLab.UI
             }
 
             SetLabSheetState(_labSheetState, instant: true);
+        }
+
+        /// <summary>Screen areas that the floating 3D lab labels keep clear of.</summary>
+        private void CollectLabHudRects(List<Rect> rects)
+        {
+            AddScreenRect(rects, _topBarRect);
+            AddScreenRect(rects, _statusBannerObj != null ? _statusBannerObj.transform as RectTransform : null);
+            AddScreenRect(rects, _stationTabBarRect);
+            AddScreenRect(rects, _missionPillRowRect);
+            AddScreenRect(rects, _labControlSheetRect);
+        }
+
+        private static readonly Vector3[] ScreenCorners = new Vector3[4];
+
+        private static void AddScreenRect(List<Rect> rects, RectTransform rt)
+        {
+            if (rt == null || !rt.gameObject.activeInHierarchy) return;
+            rt.GetWorldCorners(ScreenCorners); // the HUD canvas is a screen overlay, so these are pixels
+            rects.Add(Rect.MinMaxRect(ScreenCorners[0].x, ScreenCorners[0].y, ScreenCorners[2].x, ScreenCorners[2].y));
         }
 
         private void SetLabSheetState(LabSheetState state, bool instant)
@@ -2653,7 +2447,7 @@ namespace ForensicLab.UI
                     targetOffsetMin = Vector2.zero;
                     targetOffsetMax = new Vector2(0f, 74f);
                     if (_labSheetToggleLabel != null) _labSheetToggleLabel.text = "▲ Lab Controls";
-                    if (_labSheetExpandLabel != null) _labSheetExpandLabel.text = "▲▲ 65%";
+                    if (_labSheetExpandLabel != null) _labSheetExpandLabel.text = "▲ Expand";
                 }
                 else if (state == LabSheetState.Expanded)
                 {
@@ -2662,7 +2456,7 @@ namespace ForensicLab.UI
                     targetOffsetMin = Vector2.zero;
                     targetOffsetMax = Vector2.zero;
                     if (_labSheetToggleLabel != null) _labSheetToggleLabel.text = "▼ Minimize";
-                    if (_labSheetExpandLabel != null) _labSheetExpandLabel.text = "▼ 42%";
+                    if (_labSheetExpandLabel != null) _labSheetExpandLabel.text = "▼ Shrink";
                 }
                 else
                 {
@@ -2694,8 +2488,8 @@ namespace ForensicLab.UI
                 {
                     targetAnchorMin = new Vector2(0.815f, 1f);
                     targetAnchorMax = new Vector2(0.985f, 1f);
-                    targetOffsetMin = new Vector2(0f, -294f);
-                    targetOffsetMax = new Vector2(0f, -228f);
+                    targetOffsetMin = new Vector2(0f, -310f);
+                    targetOffsetMax = new Vector2(0f, -244f);
                     if (_labSheetToggleLabel != null) _labSheetToggleLabel.text = "▲ Lab Controls";
                 }
                 else
@@ -2703,7 +2497,7 @@ namespace ForensicLab.UI
                     targetAnchorMin = new Vector2(0.635f, 0.02f);
                     targetAnchorMax = new Vector2(0.985f, 1f);
                     targetOffsetMin = Vector2.zero;
-                    targetOffsetMax = new Vector2(0f, -228f);
+                    targetOffsetMax = new Vector2(0f, -244f);
                     if (_labSheetToggleLabel != null) _labSheetToggleLabel.text = "▼ Minimize";
                 }
             }
@@ -2817,7 +2611,7 @@ namespace ForensicLab.UI
             board.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.14f, 0.90f);
             _corkboardRect = board.GetComponent<RectTransform>();
 
-            var hdr = CreateText(board.transform, "BoardHeader", "DEDUCTION BOARD — Tap Analyzed Evidence, then Tap a Suspect", 24, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
+            var hdr = CreateText(board.transform, "BoardHeader", "Tap analyzed evidence, then tap a suspect", 24, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
             hdr.resizeTextForBestFit = true; hdr.resizeTextMinSize = 16; hdr.resizeTextMaxSize = 24;
             SetRect(hdr.rectTransform, new Vector2(0.02f, 0.92f), new Vector2(0.98f, 0.99f), Vector2.zero, Vector2.zero);
 
@@ -2832,7 +2626,7 @@ namespace ForensicLab.UI
             evSection.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.11f, 0.72f);
             _deductionEvSectionRect = evSection.GetComponent<RectTransform>();
 
-            var evHdr = CreateText(evSection.transform, "EvHdr", "1. ANALYZED EVIDENCE (SCROLL)", 19, FontStyle.Bold, _accentCyan, TextAnchor.MiddleLeft);
+            var evHdr = CreateText(evSection.transform, "EvHdr", "1. EVIDENCE", 19, FontStyle.Bold, _accentCyan, TextAnchor.MiddleLeft);
             evHdr.resizeTextForBestFit = true; evHdr.resizeTextMinSize = 14; evHdr.resizeTextMaxSize = 19;
             SetRect(evHdr.rectTransform, new Vector2(0.03f, 0.90f), new Vector2(0.97f, 0.99f), Vector2.zero, Vector2.zero);
 
@@ -2847,7 +2641,7 @@ namespace ForensicLab.UI
             susSection.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.11f, 0.72f);
             _deductionSusSectionRect = susSection.GetComponent<RectTransform>();
 
-            var susHdr = CreateText(susSection.transform, "SusHdr", "2. SUSPECTS & ACCUSATION (SCROLL)", 19, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
+            var susHdr = CreateText(susSection.transform, "SusHdr", "2. SUSPECTS", 19, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
             susHdr.resizeTextForBestFit = true; susHdr.resizeTextMinSize = 14; susHdr.resizeTextMaxSize = 19;
             SetRect(susHdr.rectTransform, new Vector2(0.03f, 0.90f), new Vector2(0.97f, 0.99f), Vector2.zero, Vector2.zero);
 
@@ -2866,23 +2660,10 @@ namespace ForensicLab.UI
         {
             if (_corkboardRect == null) return;
 
-            var canvasRt = transform as RectTransform;
-            float sw = Mathf.Max(1f, Screen.width);
-            float sh = Mathf.Max(1f, Screen.height);
-            Rect sa = Screen.safeArea;
-
-            Vector2 safeMin = new Vector2(sa.xMin / sw, sa.yMin / sh);
-            Vector2 safeMax = new Vector2(sa.xMax / sw, sa.yMax / sh);
-            bool isPortrait = sh > sw;
-
-            float canvasW = canvasRt != null && canvasRt.rect.width > 1f ? canvasRt.rect.width : (isPortrait ? 1080f : 1920f);
-            float canvasH = canvasRt != null && canvasRt.rect.height > 1f ? canvasRt.rect.height : (isPortrait ? 1920f : 1080f);
-
-            float leftSafeInset = safeMin.x * canvasW;
-            float rightSafeInset = (1f - safeMax.x) * canvasW;
-            float bottomSafeInset = safeMin.y * canvasH;
-            float topSafeInset = (1f - safeMax.y) * canvasH;
-            float topClearance = topSafeInset + 154f;
+            bool isPortrait = Screen.height > Screen.width;
+            // The panel lies in the safe area already, so it needs no insets of its own
+            const float leftSafeInset = 0f, rightSafeInset = 0f, bottomSafeInset = 0f;
+            float topClearance = GetBelowBanner(isPortrait);
 
             _corkboardRect.anchorMin = Vector2.zero;
             _corkboardRect.anchorMax = Vector2.one;
@@ -2951,7 +2732,7 @@ namespace ForensicLab.UI
                     evTxt.resizeTextMaxSize = 20;
                     SetRect(evTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(16f, 10f), new Vector2(-16f, -10f));
                 }
-                AddLayoutElement(evBtn.gameObject, minHeight: 92f, preferredHeight: 102f);
+                AddLayoutElement(evBtn.gameObject, minHeight: 104f, preferredHeight: 112f);
             }
 
             foreach (var sus in activeCase.suspects)
@@ -2961,7 +2742,7 @@ namespace ForensicLab.UI
                 card.GetComponent<Image>().color = sus.alibiBroken
                     ? new Color(0.16f, 0.10f, 0.14f, 0.96f)
                     : new Color(0.07f, 0.12f, 0.20f, 0.95f);
-                AddLayoutElement(card, minHeight: 152f, preferredHeight: 164f);
+                AddLayoutElement(card, minHeight: 168f, preferredHeight: 176f);
 
                 string alibiStatus = sus.alibiBroken ? "ALIBI BROKEN!" : $"Alibi: {sus.alibiTime}";
                 string motiveInfo = InterrogationController.Instance != null
@@ -2984,7 +2765,20 @@ namespace ForensicLab.UI
                 }
                 SetRect(linkBtn.GetComponent<RectTransform>(), new Vector2(0.02f, 0.08f), new Vector2(0.70f, 0.92f), Vector2.zero, Vector2.zero);
 
-                var accuseBtn = CreateButton(card.transform, "AccuseBtn", "ACCUSE", new Color(0.70f, 0.14f, 0.18f, 0.98f), Color.white, () => DeductionBoardController.Instance?.AccuseSuspect(sus.suspectId), 22);
+                bool armed = _accuseArmedId == sus.suspectId;
+                var accuseBtn = CreateButton(card.transform, "AccuseBtn", armed ? "TAP AGAIN\nTO ACCUSE" : "ACCUSE", armed ? new Color(0.86f, 0.40f, 0.08f, 1f) : new Color(0.62f, 0.13f, 0.18f, 0.98f), Color.white, () =>
+                {
+                    if (_accuseArmedId == sus.suspectId)
+                    {
+                        _accuseArmedId = null;
+                        DeductionBoardController.Instance?.AccuseSuspect(sus.suspectId);
+                    }
+                    else
+                    {
+                        _accuseArmedId = sus.suspectId; // a wrong accusation costs points, so one tap is not enough
+                    }
+                    RefreshDeductionBoard();
+                }, 22);
                 SetRect(accuseBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 0.12f), new Vector2(0.98f, 0.88f), Vector2.zero, Vector2.zero);
             }
 
@@ -2998,7 +2792,7 @@ namespace ForensicLab.UI
         {
             _handbookModal = CreateGlassPanel(_hudRoot, "FormulaHandbookModal", new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero);
             var modalImg = _handbookModal.GetComponent<Image>();
-            modalImg.color = new Color(0.04f, 0.07f, 0.12f, 0.97f);
+            modalImg.color = new Color(0.04f, 0.07f, 0.12f, 1f);
             modalImg.raycastTarget = true;
             _handbookModalRect = _handbookModal.GetComponent<RectTransform>();
 
@@ -3297,7 +3091,7 @@ namespace ForensicLab.UI
                 txt.horizontalOverflow = HorizontalWrapMode.Overflow;
                 txt.verticalOverflow = VerticalWrapMode.Overflow;
                 txt.alignment = TextAnchor.MiddleCenter;
-                SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(20f, 4f), new Vector2(-20f, -4f));
+                SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
             }
 
             var le = btn.gameObject.AddComponent<LayoutElement>();
@@ -3321,21 +3115,19 @@ namespace ForensicLab.UI
             bool isPortrait = sh > sw;
             _isManualPortrait = isPortrait;
 
-            // Safe Area with outer margins (dimmed backdrop remains full-screen behind it)
-            Vector2 safeMin = new Vector2(safe.xMin / sw, safe.yMin / sh);
-            Vector2 safeMax = new Vector2(safe.xMax / sw, safe.yMax / sh);
-            float outerX = isPortrait ? 20f : 44f;
-            float outerY = isPortrait ? 22f : 26f;
-            SetRect(_handbookModalRect, safeMin, safeMax, new Vector2(outerX, outerY), new Vector2(-outerX, -outerY));
+            // The parent lies in the safe area already, so only outer margins (dimmed backdrop remains full-screen behind it)
+            float outerX = isPortrait ? 16f : 44f;
+            float outerY = isPortrait ? 18f : 26f;
+            SetRect(_handbookModalRect, Vector2.zero, Vector2.one, new Vector2(outerX, outerY), new Vector2(-outerX, -outerY));
 
-            float padX = isPortrait ? 22f : 28f;
-            float topPad = isPortrait ? 16f : 14f;
-            float headerH = isPortrait ? 104f : 86f;
-            float gap = isPortrait ? 12f : 12f;
-            float tabsH = isPortrait ? 76f : 64f;
-            float topicRowH = 72f;
-            float footerH = isPortrait ? 82f : 64f;
-            float botPad = isPortrait ? 18f : 14f;
+            float padX = isPortrait ? 18f : 28f;
+            float topPad = isPortrait ? 13f : 14f;
+            float headerH = isPortrait ? 83f : 86f;
+            float gap = isPortrait ? 10f : 12f;
+            float tabsH = isPortrait ? 61f : 64f;
+            float topicRowH = 60f;
+            float footerH = isPortrait ? 66f : 64f;
+            float botPad = isPortrait ? 14f : 14f;
 
             // Top Header
             if (_manualHeaderRect != null)
@@ -3346,21 +3138,21 @@ namespace ForensicLab.UI
             }
             if (_manualHeaderTitleText != null)
             {
-                _manualHeaderTitleText.resizeTextMaxSize = isPortrait ? 32 : 30;
-                _manualHeaderTitleText.resizeTextMinSize = isPortrait ? 22 : 22;
-                _manualHeaderTitleText.fontSize = isPortrait ? 32 : 30;
+                _manualHeaderTitleText.resizeTextMaxSize = isPortrait ? 26 : 30;
+                _manualHeaderTitleText.resizeTextMinSize = isPortrait ? 18 : 22;
+                _manualHeaderTitleText.fontSize = isPortrait ? 26 : 30;
                 SetRect(_manualHeaderTitleText.rectTransform, new Vector2(0f, 0.42f), new Vector2(1f, 1f),
-                    Vector2.zero, new Vector2(isPortrait ? -88f : -78f, 0f));
+                    Vector2.zero, new Vector2(isPortrait ? -70f : -78f, 0f));
             }
             if (_manualHeaderSubtitleText != null)
             {
-                _manualHeaderSubtitleText.fontSize = isPortrait ? 21 : 19;
+                _manualHeaderSubtitleText.fontSize = isPortrait ? 17 : 19;
                 SetRect(_manualHeaderSubtitleText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.44f),
-                    Vector2.zero, new Vector2(isPortrait ? -88f : -78f, 0f));
+                    Vector2.zero, new Vector2(isPortrait ? -70f : -78f, 0f));
             }
             if (_manualCloseXRect != null)
             {
-                float closeSz = isPortrait ? 72f : 62f;
+                float closeSz = isPortrait ? 58f : 62f;
                 _manualCloseXRect.sizeDelta = new Vector2(closeSz, closeSz);
             }
 
@@ -3373,7 +3165,7 @@ namespace ForensicLab.UI
                     new Vector2(-padX, -tabsTop));
             }
 
-            int tabFont = isPortrait ? 24 : 21;
+            int tabFont = isPortrait ? 17 : 21;
             if (_manualTabButtons != null && _manualTabLabels != null)
             {
                 for (int i = 0; i < _manualTabButtons.Length; i++)
@@ -3383,7 +3175,9 @@ namespace ForensicLab.UI
                     var le = _manualTabButtons[i].GetComponent<LayoutElement>();
                     if (le != null)
                     {
-                        float w = Mathf.Max(isPortrait ? 175f : 165f, Mathf.Ceil(_manualTabLabels[i].preferredWidth) + (isPortrait ? 68f : 60f));
+                        float w = isPortrait
+                            ? (_handbookModalRect.rect.width - 2f * padX - 12f - 3f * 14f) / 4f // all four fit
+                            : Mathf.Max(165f, Mathf.Ceil(_manualTabLabels[i].preferredWidth) + 60f);
                         le.minWidth = w;
                         le.preferredWidth = w;
                     }
@@ -3445,25 +3239,25 @@ namespace ForensicLab.UI
             }
 
             // Typography tuned for crystal-clear mobile readability in both Portrait & Landscape
-            if (_manualCurriculumText != null) _manualCurriculumText.fontSize = isPortrait ? 23 : 20;
-            if (_manualTopicTitleText != null) _manualTopicTitleText.fontSize = isPortrait ? 36 : 32;
-            if (_manualFormulaHeaderText != null) _manualFormulaHeaderText.fontSize = isPortrait ? 18 : 17;
-            if (_manualFormulaText != null) _manualFormulaText.fontSize = isPortrait ? 27 : 24;
-            if (_manualExplanationText != null) _manualExplanationText.fontSize = isPortrait ? 26 : 23;
-            if (_manualExamTipHeaderText != null) _manualExamTipHeaderText.fontSize = isPortrait ? 18 : 17;
-            if (_manualExamTipText != null) _manualExamTipText.fontSize = isPortrait ? 24 : 22;
+            if (_manualCurriculumText != null) _manualCurriculumText.fontSize = isPortrait ? 18 : 20;
+            if (_manualTopicTitleText != null) _manualTopicTitleText.fontSize = isPortrait ? 29 : 32;
+            if (_manualFormulaHeaderText != null) _manualFormulaHeaderText.fontSize = isPortrait ? 14 : 17;
+            if (_manualFormulaText != null) _manualFormulaText.fontSize = isPortrait ? 22 : 24;
+            if (_manualExplanationText != null) _manualExplanationText.fontSize = isPortrait ? 21 : 23;
+            if (_manualExamTipHeaderText != null) _manualExamTipHeaderText.fontSize = isPortrait ? 14 : 17;
+            if (_manualExamTipText != null) _manualExamTipText.fontSize = isPortrait ? 19 : 22;
 
-            if (_coachHeaderText != null) _coachHeaderText.fontSize = isPortrait ? 22 : 20;
-            if (_coachQuestionText != null) _coachQuestionText.fontSize = isPortrait ? 29 : 26;
-            if (_coachFeedbackText != null) _coachFeedbackText.fontSize = isPortrait ? 24 : 21;
+            if (_coachHeaderText != null) _coachHeaderText.fontSize = isPortrait ? 18 : 20;
+            if (_coachQuestionText != null) _coachQuestionText.fontSize = isPortrait ? 23 : 26;
+            if (_coachFeedbackText != null) _coachFeedbackText.fontSize = isPortrait ? 19 : 21;
             if (_coachOptionLabels != null && _coachOptionLayouts != null)
             {
                 for (int i = 0; i < _coachOptionLabels.Length; i++)
                 {
-                    if (_coachOptionLabels[i] != null) _coachOptionLabels[i].fontSize = isPortrait ? 23 : 21;
+                    if (_coachOptionLabels[i] != null) _coachOptionLabels[i].fontSize = isPortrait ? 18 : 21;
                     if (_coachOptionLayouts[i] != null)
                     {
-                        float h = isPortrait ? 92f : 72f;
+                        float h = isPortrait ? 74f : 72f;
                         _coachOptionLayouts[i].minHeight = h;
                         _coachOptionLayouts[i].preferredHeight = h;
                     }
@@ -3471,7 +3265,7 @@ namespace ForensicLab.UI
             }
             if (_coachNavRowLayout != null)
             {
-                float navH = isPortrait ? 78f : 64f;
+                float navH = isPortrait ? 62f : 64f;
                 _coachNavRowLayout.minHeight = navH;
                 _coachNavRowLayout.preferredHeight = navH;
             }
@@ -3487,8 +3281,8 @@ namespace ForensicLab.UI
                     var le = child.GetComponent<LayoutElement>();
                     if (lbl != null && le != null)
                     {
-                        lbl.fontSize = 23;
-                        float w = Mathf.Max(200f, Mathf.Ceil(lbl.preferredWidth) + 56f);
+                        lbl.fontSize = 19;
+                        float w = Mathf.Max(150f, Mathf.Ceil(lbl.preferredWidth) + 56f);
                         le.minWidth = w;
                         le.preferredWidth = w;
                     }
@@ -3512,7 +3306,7 @@ namespace ForensicLab.UI
                 }
             }
             if (_manualFooterBtnLabel != null)
-                _manualFooterBtnLabel.fontSize = isPortrait ? 26 : 22;
+                _manualFooterBtnLabel.fontSize = isPortrait ? 21 : 22;
 
             if (forceRebuild)
             {
@@ -3758,7 +3552,7 @@ namespace ForensicLab.UI
         private void BuildPopQuizModal()
         {
             _popQuizModal = CreateGlassPanel(_hudRoot, "StemPopQuizModal", new Vector2(0.12f, 0.10f), new Vector2(0.88f, 0.90f), Vector2.zero, Vector2.zero, amberBorder: true);
-            _popQuizModal.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.14f, 0.97f);
+            _popQuizModal.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.14f, 1f);
             AttachPopupAnimator(_popQuizModal, withBackdrop: true);
 
             var badge = CreateText(_popQuizModal.transform, "QuizBadge", "STEM POP-QUIZ  |  +100 BONUS XP", 20, FontStyle.Bold, _accentAmber, TextAnchor.MiddleRight);
@@ -3879,15 +3673,16 @@ namespace ForensicLab.UI
         private void BuildEvidenceBagModal()
         {
             _evidenceBagModal = CreateGlassPanel(_hudRoot, "EvidenceBagModal", new Vector2(0.18f, 0.16f), new Vector2(0.82f, 0.84f), Vector2.zero, Vector2.zero, amberBorder: true);
+            _evidenceBagModal.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.14f, 1f);
             AttachPopupAnimator(_evidenceBagModal, withBackdrop: true);
 
-            var title = CreateText(_evidenceBagModal.transform, "Title", "LAB EVIDENCE INVENTORY BAG", 28, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
-            SetRect(title.rectTransform, new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+            var title = CreateText(_evidenceBagModal.transform, "Title", "EVIDENCE BAG", 28, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
+            SetRect(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(28f, -80f), new Vector2(-28f, -20f));
             _evidenceBagListText = CreateText(_evidenceBagModal.transform, "List", "", 21, FontStyle.Normal, Color.white, TextAnchor.UpperLeft);
-            _evidenceBagListText.resizeTextForBestFit = true; _evidenceBagListText.resizeTextMinSize = 17; _evidenceBagListText.resizeTextMaxSize = 21;
-            SetRect(_evidenceBagListText.rectTransform, new Vector2(0.06f, 0.16f), new Vector2(0.94f, 0.84f), Vector2.zero, Vector2.zero);
+            _evidenceBagListText.lineSpacing = 1.15f;
+            SetRect(_evidenceBagListText.rectTransform, Vector2.zero, Vector2.one, new Vector2(36f, 106f), new Vector2(-36f, -92f));
             var closeBtn = CreateButton(_evidenceBagModal.transform, "CloseBag", "CLOSE", new Color(0.25f, 0.25f, 0.32f), Color.white, () => CloseModal(_evidenceBagModal), 22);
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.32f, 0.035f), new Vector2(0.68f, 0.135f), Vector2.zero, Vector2.zero);
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.25f, 0f), new Vector2(0.75f, 0f), new Vector2(0f, 24f), new Vector2(0f, 92f));
             _evidenceBagModal.SetActive(false);
         }
 
@@ -3905,8 +3700,8 @@ namespace ForensicLab.UI
                 var sb = new System.Text.StringBuilder();
                 foreach (var ev in GameStateManager.Instance.activeCase.evidenceItems)
                 {
-                    string state = ev.isAnalyzed ? "[ANALYZED]" : (ev.isCollected ? "[TAGGED]" : "[UNCOLLECTED]");
-                    sb.AppendLine($"• {ev.title} ({ev.locationName}) {state}");
+                    string state = ev.isAnalyzed ? "<color=#3DDC97>ANALYZED</color>" : ev.isCollected ? "<color=#FFC83D>TAGGED</color>" : "<color=#7F93A8>NOT FOUND YET</color>";
+                    sb.AppendLine($"{ev.title}\n<size=17>{state}  <color=#8FA6BC>{ev.locationName}</color></size>{(IsPortrait ? "\n" : "")}"); // landscape has no room for gaps
                 }
                 _evidenceBagListText.text = sb.ToString();
             }
@@ -3919,9 +3714,9 @@ namespace ForensicLab.UI
             _polaroidToastRect = _polaroidToast.GetComponent<RectTransform>();
             _polaroidToast.GetComponent<Image>().color = new Color(0.96f, 0.96f, 0.94f, 0.97f);
             AttachPopupAnimator(_polaroidToast, withBackdrop: false);
-            var photoFrame = new GameObject("PhotoDark", typeof(RectTransform), typeof(Image));
+            var photoFrame = new GameObject("PhotoDark", typeof(RectTransform), typeof(RawImage));
             photoFrame.transform.SetParent(_polaroidToast.transform, false);
-            photoFrame.GetComponent<Image>().color = new Color(0.08f, 0.15f, 0.22f, 1f);
+            _polaroidPhoto = photoFrame.GetComponent<RawImage>();
             SetRect(photoFrame.GetComponent<RectTransform>(), new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
             _polaroidTitleText = CreateText(_polaroidToast.transform, "PolaroidCaption", "EVIDENCE #01", 20, FontStyle.Bold, Color.black, TextAnchor.MiddleCenter);
             _polaroidTitleText.resizeTextForBestFit = true; _polaroidTitleText.resizeTextMinSize = 15; _polaroidTitleText.resizeTextMaxSize = 20;
@@ -3933,6 +3728,36 @@ namespace ForensicLab.UI
         {
             if (_polaroidToast == null || data == null) return;
             if (CaseBriefingIntroController.Instance != null && CaseBriefingIntroController.Instance.IsPlaying) return;
+            StartCoroutine(TakePolaroid(data, markerNum));
+        }
+
+        private IEnumerator TakePolaroid(EvidenceItemData data, int markerNum)
+        {
+            yield return null; // the item held up for inspection is gone from the next frame on
+            EvidenceInteractable item = null;
+            foreach (var candidate in FindObjectsByType<EvidenceInteractable>(FindObjectsInactive.Exclude))
+                if (candidate.evidenceId == data.evidenceId) item = candidate;
+            var cam = toolController != null ? toolController.sceneCamera : null;
+            if (cam != null && item != null && _polaroidPhoto != null)
+            {
+                var photo = _polaroidPhoto.texture as RenderTexture;
+                if (photo == null) _polaroidPhoto.texture = photo = new RenderTexture(384, 280, 24);
+                Transform t = cam.transform;
+                Vector3 pos = t.position;
+                Quaternion rot = t.rotation;
+                float fov = cam.fieldOfView;
+                var bounds = item.TryGetComponent<Collider>(out var col) ? col.bounds : new Bounds(item.transform.position, Vector3.one * 0.3f);
+                float distance = Mathf.Clamp(bounds.extents.magnitude * 3.2f, 0.7f, Vector3.Distance(pos, bounds.center));
+                t.position = bounds.center + (pos - bounds.center).normalized * distance;
+                t.LookAt(bounds.center);
+                cam.fieldOfView = 40f;
+                cam.targetTexture = photo;
+                cam.Render();
+                cam.targetTexture = null;
+                cam.fieldOfView = fov;
+                t.SetPositionAndRotation(pos, rot);
+            }
+
             ApplyResponsiveToastsLayout();
             _polaroidTitleText.text = $"EVIDENCE #{markerNum:00}\n{data.title}";
             OpenModal(_polaroidToast);
@@ -3950,7 +3775,7 @@ namespace ForensicLab.UI
         {
             _gamePromptToast = CreateGlassPanel(_hudRoot, "GamePromptToast", new Vector2(0.24f, 0.65f), new Vector2(0.76f, 0.83f), Vector2.zero, Vector2.zero, amberBorder: true);
             _gamePromptToastRect = _gamePromptToast.GetComponent<RectTransform>();
-            _gamePromptToast.GetComponent<Image>().color = new Color(0.04f, 0.09f, 0.16f, 0.96f);
+            _gamePromptToast.GetComponent<Image>().color = new Color(0.04f, 0.09f, 0.16f, 1f);
             var anim = AttachPopupAnimator(_gamePromptToast, withBackdrop: false);
             anim.playModalSound = false;
 
@@ -3964,7 +3789,7 @@ namespace ForensicLab.UI
             }, 20);
             SetRect(dismissBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0.66f), new Vector2(0.97f, 0.95f), Vector2.zero, Vector2.zero);
 
-            _gamePromptBodyText = CreateText(_gamePromptToast.transform, "PromptBody", "", 21, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            _gamePromptBodyText = CreateText(_gamePromptToast.transform, "PromptBody", "", 21, FontStyle.Normal, Color.white, TextAnchor.MiddleLeft);
             _gamePromptBodyText.resizeTextForBestFit = true; _gamePromptBodyText.resizeTextMinSize = 16; _gamePromptBodyText.resizeTextMaxSize = 21;
             SetRect(_gamePromptBodyText.rectTransform, new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.64f), Vector2.zero, Vector2.zero);
 
@@ -3973,32 +3798,19 @@ namespace ForensicLab.UI
 
         private void ApplyResponsiveToastsLayout()
         {
-            var canvasRt = transform as RectTransform;
-            float sw = Mathf.Max(1f, Screen.width);
-            float sh = Mathf.Max(1f, Screen.height);
-            Rect sa = Screen.safeArea;
-
-            Vector2 safeMin = new Vector2(sa.xMin / sw, sa.yMin / sh);
-            Vector2 safeMax = new Vector2(sa.xMax / sw, sa.yMax / sh);
-            bool isPortrait = sh > sw;
-
-            float canvasW = canvasRt != null && canvasRt.rect.width > 1f ? canvasRt.rect.width : (isPortrait ? 1080f : 1920f);
-            float canvasH = canvasRt != null && canvasRt.rect.height > 1f ? canvasRt.rect.height : (isPortrait ? 1920f : 1080f);
-
-            float leftSafeInset = safeMin.x * canvasW;
-            float rightSafeInset = (1f - safeMax.x) * canvasW;
-            float topSafeInset = (1f - safeMax.y) * canvasH;
-            float topClearance = topSafeInset + (isPortrait ? 236f : 168f);
+            bool isPortrait = Screen.height > Screen.width;
+            var safeArea = _hudRoot != null ? _hudRoot.rect : default;
+            float topClearance = GetBelowBanner(isPortrait) + (isPortrait ? LocationBarHeight + 8f : 0f);
 
             if (_gamePromptToastRect != null)
             {
                 _gamePromptToastRect.anchorMin = new Vector2(0f, 1f);
                 _gamePromptToastRect.anchorMax = new Vector2(1f, 1f);
                 _gamePromptToastRect.pivot = new Vector2(0.5f, 1f);
-                float sideMargin = isPortrait ? 24f : Mathf.Max(240f, canvasW * 0.22f);
-                float toastHeight = isPortrait ? 200f : 175f;
-                _gamePromptToastRect.offsetMin = new Vector2(leftSafeInset + sideMargin, -(topClearance + toastHeight));
-                _gamePromptToastRect.offsetMax = new Vector2(-(rightSafeInset + sideMargin), -topClearance);
+                float sideMargin = isPortrait ? 12f : Mathf.Max(240f, safeArea.width * 0.22f);
+                const float toastHeight = 150f;
+                _gamePromptToastRect.offsetMin = new Vector2(sideMargin, -(topClearance + toastHeight));
+                _gamePromptToastRect.offsetMax = new Vector2(-sideMargin, -topClearance);
             }
 
             if (_polaroidToastRect != null)
@@ -4008,7 +3820,7 @@ namespace ForensicLab.UI
                 _polaroidToastRect.pivot = new Vector2(1f, 1f);
                 float width = isPortrait ? 300f : 360f;
                 float height = isPortrait ? 250f : 290f;
-                _polaroidToastRect.anchoredPosition = new Vector2(-(rightSafeInset + 18f), -topClearance);
+                _polaroidToastRect.anchoredPosition = new Vector2(-18f, -topClearance);
                 _polaroidToastRect.sizeDelta = new Vector2(width, height);
             }
         }
@@ -4046,10 +3858,10 @@ namespace ForensicLab.UI
         private void BuildResolutionPanel()
         {
             _resolutionPanel = CreateGlassPanel(_hudRoot, "ResolutionPanel", new Vector2(0.05f, 0.04f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero, amberBorder: true);
-            _resolutionPanel.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.12f, 0.97f);
+            _resolutionPanel.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.12f, 1f);
             AttachPopupAnimator(_resolutionPanel, withBackdrop: true);
 
-            var hdr = CreateText(_resolutionPanel.transform, "ResHeader", "CASE SOLVED — TEACHER / STUDENT LAB REPORT", 30, FontStyle.Bold, _accentGreen, TextAnchor.MiddleLeft);
+            var hdr = CreateText(_resolutionPanel.transform, "ResHeader", "CASE SOLVED!", 30, FontStyle.Bold, _accentGreen, TextAnchor.MiddleLeft);
             hdr.resizeTextForBestFit = true; hdr.resizeTextMinSize = 22; hdr.resizeTextMaxSize = 30;
             SetRect(hdr.rectTransform, new Vector2(0.04f, 0.89f), new Vector2(0.75f, 0.97f), Vector2.zero, Vector2.zero);
 
@@ -4063,7 +3875,7 @@ namespace ForensicLab.UI
             SetRect(_resolutionScoreText.rectTransform, new Vector2(0.04f, 0.82f), new Vector2(0.96f, 0.88f), Vector2.zero, Vector2.zero);
 
             // Scrollable Lab Report Body
-            var scrollPanel = CreateGlassPanel(_resolutionPanel.transform, "ReportScrollPanel", new Vector2(0.04f, 0.14f), new Vector2(0.96f, 0.81f), Vector2.zero, Vector2.zero);
+            var scrollPanel = CreateGlassPanel(_resolutionPanel.transform, "ReportScrollPanel", new Vector2(0.04f, 0.145f), new Vector2(0.96f, 0.81f), Vector2.zero, Vector2.zero);
             scrollPanel.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.10f, 0.94f);
             var scrollRect = scrollPanel.AddComponent<ScrollRect>();
             scrollRect.horizontal = false;
@@ -4093,7 +3905,6 @@ namespace ForensicLab.UI
             foreach (var effect in _resolutionSummaryText.GetComponents<Shadow>()) DestroyImmediate(effect);
 
             var copyBtn = CreateButton(_resolutionPanel.transform, "CopyReportBtn", "COPY LAB REPORT", new Color(0.14f, 0.34f, 0.48f), _accentCyan, CopyLabReportToClipboard, 22);
-            SetRect(copyBtn.GetComponent<RectTransform>(), new Vector2(0.03f, 0.03f), new Vector2(0.255f, 0.12f), Vector2.zero, Vector2.zero);
             _copyReportBtnLabel = copyBtn.GetComponentInChildren<Text>();
 
             var replayBtn = CreateButton(_resolutionPanel.transform, "ReplayBtn", "REPLAY CASE", new Color(0.12f, 0.45f, 0.32f), Color.white, () =>
@@ -4101,14 +3912,12 @@ namespace ForensicLab.UI
                 DeductionBoardController.Instance?.ClearAllLinks();
                 GameStateManager.Instance?.RestartCase();
             }, 22);
-            SetRect(replayBtn.GetComponent<RectTransform>(), new Vector2(0.265f, 0.03f), new Vector2(0.49f, 0.12f), Vector2.zero, Vector2.zero);
 
-            var lobbyBtn = CreateButton(_resolutionPanel.transform, "ResLobbyBtn", "CASE SELECT LOBBY", new Color(0.16f, 0.26f, 0.46f), _accentAmber, () =>
+            var lobbyBtn = CreateButton(_resolutionPanel.transform, "ResLobbyBtn", "ALL CASES", new Color(0.16f, 0.26f, 0.46f), _accentAmber, () =>
             {
                 DeductionBoardController.Instance?.ClearAllLinks();
                 GameStateManager.Instance?.OpenCaseSelectLobby();
             }, 22);
-            SetRect(lobbyBtn.GetComponent<RectTransform>(), new Vector2(0.50f, 0.03f), new Vector2(0.725f, 0.12f), Vector2.zero, Vector2.zero);
 
             _nextCaseButton = CreateButton(_resolutionPanel.transform, "NextCaseBtn", "NEXT CASE >", new Color(0.50f, 0.34f, 0.06f), Color.white, () =>
             {
@@ -4116,7 +3925,8 @@ namespace ForensicLab.UI
                 string next = gm != null ? CaseDataSO.GetNextCaseId(gm.activeCase.caseId) : null;
                 if (next != null) gm.StartCase(next, gm.difficultyMode);
             }, 22);
-            SetRect(_nextCaseButton.GetComponent<RectTransform>(), new Vector2(0.735f, 0.03f), new Vector2(0.97f, 0.12f), Vector2.zero, Vector2.zero);
+
+            _resolutionButtons = new[] { copyBtn, replayBtn, lobbyBtn, _nextCaseButton }.Select(b => b.GetComponent<RectTransform>()).ToArray();
 
             var confObj = new GameObject("ConfettiContainer", typeof(RectTransform));
             confObj.transform.SetParent(_resolutionPanel.transform, false);
@@ -4353,7 +4163,7 @@ namespace ForensicLab.UI
         {
             if (_luminolTimerPill == null) return;
             _luminolTimerPill.SetActive(remaining > 0.01f);
-            if (_luminolTimerText != null) _luminolTimerText.text = $"LUMINOL CHEMILUMINESCENCE: {remaining:F1}s";
+            if (_luminolTimerText != null) _luminolTimerText.text = $"LUMINOL GLOW  {remaining:F1}s";
         }
 
         private void TriggerSmartHint()
@@ -4374,9 +4184,9 @@ namespace ForensicLab.UI
                     gm.TransitionToPhase(GamePhase.CrimeSceneExplorationState);
                     gm.SetCrimeSceneLocation(ev.locationKey);
                     if (ev.evidenceId == "ev_luminol_blood")
-                        ShowGamePrompt("SMART HINT — LUMINOL GUIDE", $"1) Select LUMINOL SPRAY & click the floor near {gm.ActiveLocations.luminolSpot} (25s timer).\n2) Switch to UV LIGHT. 3) Click glowing trail & TAG.", _accentAmber);
+                        ShowGamePrompt("SMART HINT — LUMINOL GUIDE", $"1) Select LUMINOL SPRAY & tap the floor near {gm.ActiveLocations.luminolSpot} (25s timer).\n2) Switch to UV LIGHT. 3) Tap glowing trail & TAG.", _accentAmber);
                     else
-                        ShowGamePrompt($"SMART HINT — {ev.locationName}", $"Click \"{ev.title}\" to inspect & tag!" + (toolController != null && toolController.RoomHasBallisticsPoints() ? " (Also connect the 2 Red Ballistics points with LASER TRAJECTORY.)" : ""), _accentAmber);
+                        ShowGamePrompt($"SMART HINT — {ev.locationName}", $"Tap \"{ev.title}\" to inspect & tag!" + (toolController != null && toolController.RoomHasBallisticsPoints() ? " (Also connect the 2 Red Ballistics points with LASER TRAJECTORY.)" : ""), _accentAmber);
                     return;
                 }
             }
@@ -4393,7 +4203,7 @@ namespace ForensicLab.UI
 
             string culpritName = gm.GetSuspectName(gm.activeCase.primaryCulpritId);
             gm.TransitionToPhase(GamePhase.DeductionBoardState);
-            ShowGamePrompt("FINAL DEDUCTION HINT", $"Link {gm.activeCase.requiredLinksToSolve}+ analyzed clues to {culpritName} and click ACCUSE!", _accentGreen);
+            ShowGamePrompt("FINAL DEDUCTION HINT", $"Link {gm.activeCase.requiredLinksToSolve}+ analyzed clues to {culpritName} and tap ACCUSE!", _accentGreen);
         }
 
         private void RefreshMissionLog()
@@ -4403,11 +4213,13 @@ namespace ForensicLab.UI
             int col = gm.GetCollectedCount(), ana = gm.GetAnalyzedCount(), tot = gm.GetTotalEvidenceCount();
             bool interrogated = InterrogationController.Instance != null && InterrogationController.Instance.HasUncoveredAnyMotive();
 
+            if (_bagLabel != null) _bagLabel.text = $"BAG {col}/{tot}";
             if (_missionToggleLabel != null)
             {
-                int displayCount = gm.currentPhase == GamePhase.CrimeSceneExplorationState ? col : ana;
+                bool inScene = gm.currentPhase == GamePhase.CrimeSceneExplorationState;
+                int displayCount = inScene ? col : ana;
                 string arrow = _missionLogExpanded ? "▴" : "▾";
-                _missionToggleLabel.text = $"MISSION {displayCount}/{tot} {arrow}";
+                _missionToggleLabel.text = $"{(inScene ? "CLUES" : "TESTS")} {displayCount}/{tot} {arrow}";
             }
 
             if (_missionToggleBtn != null)
@@ -4415,7 +4227,7 @@ namespace ForensicLab.UI
                 var rt = _missionToggleBtn.GetComponent<RectTransform>();
                 if (rt != null)
                 {
-                    float xMax = gm.AreHintsEnabled ? 0.67f : 1f;
+                    float xMax = gm.AreHintsEnabled ? 0.62f : 1f;
                     SetRect(rt, new Vector2(0f, 0f), new Vector2(xMax, 1f), Vector2.zero, Vector2.zero);
                 }
             }
@@ -4423,8 +4235,8 @@ namespace ForensicLab.UI
             if (_missionLogText != null)
             {
                 _missionLogText.text =
-                    $"{(col >= 4 ? "[✓]" : "[ ]")} Tag Clues ({col}/{tot})\n" +
-                    $"{(ana >= 6 ? "[✓]" : "[ ]")} Run Lab Tests ({ana}/{tot})\n" +
+                    $"{(tot > 0 && col >= tot ? "[✓]" : "[ ]")} Tag Clues ({col}/{tot})\n" +
+                    $"{(tot > 0 && ana >= tot ? "[✓]" : "[ ]")} Run Lab Tests ({ana}/{tot})\n" +
                     $"{(interrogated ? "[✓]" : "[ ]")} Interrogate Suspects\n" +
                     $"[ ] Accuse Culprit on Board";
             }
@@ -4433,6 +4245,7 @@ namespace ForensicLab.UI
         private void OnPhaseChanged(GamePhase phase)
         {
             if (phase == GamePhase.CaseSelectLobbyState) HideCasePopups();
+            else if (_gamePromptToast != null) _gamePromptToast.SetActive(false); // it was about the last screen
             if (_lobbyPanel != null) _lobbyPanel.SetActive(phase == GamePhase.CaseSelectLobbyState);
             if (_crimeScenePanel != null) _crimeScenePanel.SetActive(phase == GamePhase.CrimeSceneExplorationState);
             if (_labPanel != null) _labPanel.SetActive(phase == GamePhase.ForensicLabState);
@@ -4456,17 +4269,16 @@ namespace ForensicLab.UI
             if (_phaseButtons != null)
             {
                 GamePhase[] phases = { GamePhase.CrimeSceneExplorationState, GamePhase.ForensicLabState, GamePhase.InterrogationState, GamePhase.DeductionBoardState };
-                for (int i = 0; i < _phaseButtons.Length && i < phases.Length; i++)
-                {
-                    if (_phaseButtons[i] == null) continue;
-                    var img = _phaseButtons[i].GetComponent<Image>();
-                    if (img != null)
-                    {
-                        img.color = phases[i] == phase
-                            ? new Color(0.14f, 0.44f, 0.62f, 0.98f)
-                            : new Color(0.12f, 0.20f, 0.30f, 0.95f);
-                    }
-                }
+                for (int i = 0; i < _phaseButtons.Length && i < phases.Length; i++) SetTabActive(_phaseButtons[i], phases[i] == phase);
+            }
+
+            _accuseArmedId = null;
+            switch (phase) // the last message was about another screen
+            {
+                case GamePhase.CrimeSceneExplorationState: SetStatusBanner("Look around the scene. Tap a clue to inspect it."); break;
+                case GamePhase.ForensicLabState: SetStatusBanner("Pick a station and test the clues you tagged."); break;
+                case GamePhase.InterrogationState: SetStatusBanner("Question the suspects. Use lab results to break an alibi."); break;
+                case GamePhase.DeductionBoardState: SetStatusBanner("Link the evidence to a suspect, then accuse."); break;
             }
 
             if (phase != GamePhase.CrimeSceneExplorationState)
@@ -4684,20 +4496,18 @@ namespace ForensicLab.UI
             {
                 _missionWidgetRoot.SetActive(p == GamePhase.CrimeSceneExplorationState || p == GamePhase.ForensicLabState);
             }
+            UpdateHeaderAndBannerVisibility();
         }
 
         private void OnLabStationChanged(LabStationType station)
         {
             foreach (var kv in _stationPanels)
                 if (kv.Value != null) kv.Value.SetActive(kv.Key == station);
-            foreach (var kv in _stationTabButtons)
+            foreach (var kv in _stationTabButtons) SetTabActive(kv.Value, kv.Key == station);
+            if (_shownStation != station)
             {
-                if (kv.Value == null) continue;
-                var img = kv.Value.GetComponent<Image>();
-                if (img != null)
-                    img.color = kv.Key == station
-                        ? new Color(0.14f, 0.44f, 0.62f, 0.98f)
-                        : new Color(0.10f, 0.17f, 0.28f, 0.95f);
+                _shownStation = station; // the last message was about another station
+                if (_labFeedbackText != null) _labFeedbackText.text = "Follow Step 1 on the highlighted 3D equipment.";
             }
             if (_whyMatterTooltip != null) _whyMatterTooltip.SetActive(false);
             if (station == LabStationType.ForensicMath) UpdateMathReadout();
@@ -4705,8 +4515,12 @@ namespace ForensicLab.UI
             RefreshLabGuideUI();
             if (_labScrollContent != null)
                 LayoutRebuilder.ForceRebuildLayoutImmediate(_labScrollContent);
-            if (_labScrollRect != null)
-                _labScrollRect.verticalNormalizedPosition = 1f;
+            if (_labScrollRect != null && _labScrollContent != null)
+            {
+                // Not verticalNormalizedPosition: the first time the lab opens the sizes are not final yet
+                _labScrollRect.StopMovement();
+                _labScrollContent.anchoredPosition = Vector2.zero;
+            }
         }
 
         private void RefreshLabGuideUI()
@@ -4800,9 +4614,56 @@ namespace ForensicLab.UI
                 string modeBadge = gm.IsProMode ? "PRO CSI" : "GUIDED";
                 _rankText.text = $"{modeBadge} | {gm.GetRankTitle()} | {gm.xp} XP";
             }
-            if (_evidenceXpBadgeText != null)
-                _evidenceXpBadgeText.text = $"{collected}/{total} Clues • {gm.xp} XP";
+            if (_evidenceXpBadgeText != null) _evidenceXpBadgeText.text = $"{gm.xp} XP";
+            RefreshXp(gm);
             RefreshDifficultyDependentUI();
+        }
+
+        private void RefreshXp(GameStateManager gm)
+        {
+            int[] ranks = { 0, 200, 500, 900 }; // see GameStateManager.GetRankTitle
+            int next = 1;
+            while (next < ranks.Length && gm.xp >= ranks[next]) next++;
+            float t = next == ranks.Length ? 1f : Mathf.InverseLerp(ranks[next - 1], ranks[next], gm.xp);
+            if (_xpFill != null) _xpFill.anchorMax = new Vector2(t, 1f);
+
+            int gained = gm.xp - _shownXp;
+            string rank = gm.GetRankTitle();
+            bool promoted = _shownRank != null && rank != _shownRank;
+            _shownXp = gm.xp;
+            _shownRank = rank;
+            if (gained <= 0 || gm.currentPhase == GamePhase.CaseSelectLobbyState || !gameObject.activeInHierarchy) return;
+            StartCoroutine(XpPopRoutine(gained));
+            if (promoted) ShowGamePrompt("PROMOTED!", $"You are now a {rank}. Keep going, investigator!", _accentAmber);
+        }
+
+        /// <summary>"+50 XP" jumps up in the middle of the screen, then flies into the XP counter.</summary>
+        private IEnumerator XpPopRoutine(int gained)
+        {
+            var txt = CreateText(_hudRoot, "XpPop", $"+{gained} XP", 54, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
+            txt.raycastTarget = false;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var rt = txt.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.6f);
+            rt.sizeDelta = new Vector2(300f, 70f);
+            Vector3 start = rt.position;
+            Transform goal = _evidenceXpBadgeObj.activeInHierarchy ? _evidenceXpBadgeObj.transform : _rankText.transform;
+            for (float t = 0f; t < 1.15f; t += Time.unscaledDeltaTime)
+            {
+                float grow = Mathf.Clamp01(t / 0.18f), fly = Mathf.Clamp01((t - 0.65f) / 0.5f);
+                fly *= fly;
+                float scale = Mathf.Lerp(0.3f, 1.2f, grow) - 0.2f * Mathf.Clamp01((t - 0.18f) / 0.12f);
+                rt.localScale = Vector3.one * Mathf.Lerp(scale, 0.35f, fly);
+                rt.position = Vector3.Lerp(start, goal.position, fly);
+                yield return null;
+            }
+            Destroy(txt.gameObject);
+            for (float t = 0f; t < 0.25f; t += Time.unscaledDeltaTime)
+            {
+                goal.localScale = Vector3.one * (1f + 0.18f * Mathf.Sin(t / 0.25f * Mathf.PI));
+                yield return null;
+            }
+            goal.localScale = Vector3.one;
         }
 
         private void RefreshDifficultyDependentUI()
@@ -4834,47 +4695,61 @@ namespace ForensicLab.UI
             RefreshTopBar();
             RefreshMissionLog();
             RefreshDeductionBoard();
+            if (_deductionFeedbackText != null) _deductionFeedbackText.text = "Tap an analyzed evidence card to start linking.";
             UpdateMathReadout();
             SetStatusBanner($"Loaded {gm.activeCase.caseId}: {gm.activeCase.caseTitle} ({(gm.IsProMode ? "Pro CSI Mode" : "Guided Student Mode")}).");
         }
 
         private void BuildCaseSelectLobbyPanel()
         {
-            _lobbyPanel = CreateGlassPanel(_hudRoot, "CaseSelectLobbyPanel", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            _lobbyPanel.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.09f, 0.96f);
+            _lobbyPanel = new GameObject("CaseSelectLobbyPanel", typeof(RectTransform));
+            _lobbyPanel.transform.SetParent(_hudRoot, false);
+            SetRect(_lobbyPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-            var hdr = CreateText(_lobbyPanel.transform, "LobbyHeader", "FORENSICLAB 3D — MULTI-CASE CAMPAIGN LOBBY", 34, FontStyle.Bold, _accentCyan, TextAnchor.MiddleCenter);
-            hdr.resizeTextForBestFit = true; hdr.resizeTextMinSize = 26; hdr.resizeTextMaxSize = 34;
-            SetRect(hdr.rectTransform, new Vector2(0.04f, 0.89f), new Vector2(0.96f, 0.97f), Vector2.zero, Vector2.zero);
+            // The backdrop reaches past the safe area, so the 3D scene never shows at the screen edges
+            var bleed = new GameObject("LobbyBackdrop", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            bleed.transform.SetParent(_lobbyPanel.transform, false);
+            bleed.GetComponent<Image>().color = new Color(0.02f, 0.035f, 0.065f, 1f);
+            SetRect(bleed.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(-300f, -300f), new Vector2(300f, 300f));
+            _lobbyBackdrop = CreateCoverPhoto(bleed.transform, new Color(0.30f, 0.42f, 0.55f, 0.55f));
+            var shade = new GameObject("Shade", typeof(RectTransform), typeof(Image));
+            shade.transform.SetParent(bleed.transform, false);
+            shade.GetComponent<Image>().sprite = UITheme.FadeUp;
+            shade.GetComponent<Image>().color = new Color(0.02f, 0.035f, 0.065f, 1f);
+            shade.GetComponent<Image>().raycastTarget = false;
+            SetRect(shade.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-            var sub = CreateText(_lobbyPanel.transform, "LobbySub", "Choose a mode and a case. Solving a case unlocks the next one. Swipe the cards to see all six.", 22, FontStyle.Normal, new Color(0.86f, 0.92f, 1f), TextAnchor.MiddleCenter);
-            sub.resizeTextForBestFit = true; sub.resizeTextMinSize = 18; sub.resizeTextMaxSize = 22;
-            SetRect(sub.rectTransform, new Vector2(0.05f, 0.83f), new Vector2(0.95f, 0.89f), Vector2.zero, Vector2.zero);
+            var title = CreateText(_lobbyPanel.transform, "LobbyHeader", "FORENSIC<color=#00F0FF>LAB</color>", 64, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            _lobbyTitleRect = title.rectTransform;
+            var sub = CreateText(_lobbyPanel.transform, "LobbySub", "C R I M E   S C E N E   U N I T", 18, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
+            _lobbySubRect = sub.rectTransform;
 
-            // Difficulty Mode Toggle Bar
-            _guidedModeBtn = CreateButton(_lobbyPanel.transform, "GuidedModeBtn", "GUIDED STUDENT MODE\nSmart Hints + Formula Coach Enabled", new Color(0.08f, 0.34f, 0.36f), Color.white, () =>
+            var progress = CreateGlassPanel(_lobbyPanel.transform, "CampaignProgress", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, amberBorder: true);
+            _lobbyProgressRect = progress.GetComponent<RectTransform>();
+            CreateIcon(progress.transform, UIIcon.Star, _accentAmber, new Vector2(0f, 0.5f), new Vector2(30f, 0f), 30f);
+            _lobbySolvedText = CreateText(progress.transform, "SolvedText", "", 20, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            SetRect(_lobbySolvedText.rectTransform, Vector2.zero, Vector2.one, new Vector2(56f, 16f), new Vector2(-14f, -2f));
+            _lobbySolvedFill = CreateBar(progress.transform, _accentAmber, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(56f, 11f), new Vector2(-16f, 17f));
+
+            _lobbyModeRow = CreateEvenStrip(_lobbyPanel.transform, "ModeRow", 10f, 0);
+            _guidedModeBtn = CreateIconButton(_lobbyModeRow, "GuidedModeBtn", UIIcon.Hint, "GUIDED", Color.white, Color.white, () =>
             {
                 GameStateManager.Instance?.SetDifficultyMode(DifficultyMode.GuidedStudent);
                 RefreshCaseSelectLobby();
-            }, 22, isTabButton: true);
-            SetRect(_guidedModeBtn.GetComponent<RectTransform>(), new Vector2(0.12f, 0.71f), new Vector2(0.48f, 0.815f), Vector2.zero, Vector2.zero);
-
-            _proModeBtn = CreateButton(_lobbyPanel.transform, "ProModeBtn", "PRO CSI MODE\nNo Hints • Strict 25s Luminol Decay • Wrong-Guess Penalties", new Color(0.24f, 0.14f, 0.18f), Color.white, () =>
+            }, 24, isTabButton: true);
+            ShareWidth(_guidedModeBtn);
+            _proModeBtn = CreateIconButton(_lobbyModeRow, "ProModeBtn", UIIcon.Star, "PRO CSI", Color.white, Color.white, () =>
             {
                 GameStateManager.Instance?.SetDifficultyMode(DifficultyMode.ProCSI);
                 RefreshCaseSelectLobby();
-            }, 22, isTabButton: true);
-            SetRect(_proModeBtn.GetComponent<RectTransform>(), new Vector2(0.52f, 0.71f), new Vector2(0.88f, 0.815f), Vector2.zero, Vector2.zero);
+            }, 24, isTabButton: true);
+            ShareWidth(_proModeBtn);
+            _lobbyModeDescText = CreateText(_lobbyPanel.transform, "ModeDesc", "", 18, FontStyle.Normal, new Color(0.76f, 0.85f, 0.94f), TextAnchor.MiddleCenter);
+            _lobbyModeDescRect = _lobbyModeDescText.rectTransform;
 
-            _lobbyModeDescText = CreateText(_lobbyPanel.transform, "ModeDesc", "", 20, FontStyle.Bold, _accentAmber, TextAnchor.MiddleCenter);
-            _lobbyModeDescText.resizeTextForBestFit = true; _lobbyModeDescText.resizeTextMinSize = 16; _lobbyModeDescText.resizeTextMaxSize = 20;
-            SetRect(_lobbyModeDescText.rectTransform, new Vector2(0.06f, 0.65f), new Vector2(0.94f, 0.70f), Vector2.zero, Vector2.zero);
-
-            var scrollObj = new GameObject("LobbyCaseScroll", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+            var scrollObj = new GameObject("LobbyCaseScroll", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect), typeof(CardSnapScroll));
             scrollObj.transform.SetParent(_lobbyPanel.transform, false);
             scrollObj.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f); // catches swipes between the cards
-            SetRect(scrollObj.GetComponent<RectTransform>(), new Vector2(0.02f, 0.14f), new Vector2(0.98f, 0.635f), Vector2.zero, Vector2.zero);
-
             var gridObj = new GameObject("LobbyCaseGrid", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
             gridObj.transform.SetParent(scrollObj.transform, false);
             gridObj.GetComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -4885,35 +4760,105 @@ namespace ForensicLab.UI
             _lobbyScroll.horizontal = true; _lobbyScroll.vertical = false; _lobbyScroll.scrollSensitivity = 40f;
             _lobbyScroll.viewport = scrollObj.GetComponent<RectTransform>();
             _lobbyScroll.content = gridRt;
-            var hlg = gridObj.GetComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 20; hlg.childControlWidth = true; hlg.childControlHeight = true; hlg.childForceExpandWidth = true; hlg.childForceExpandHeight = true;
-            hlg.padding = new RectOffset(16, 16, 0, 0);
+            _lobbyCaseLayout = gridObj.GetComponent<HorizontalLayoutGroup>();
+            _lobbyCaseLayout.spacing = LobbyCardGap;
+            _lobbyCaseLayout.childControlWidth = _lobbyCaseLayout.childControlHeight = true;
+            _lobbyCaseLayout.childForceExpandWidth = false; _lobbyCaseLayout.childForceExpandHeight = true;
             _lobbyCaseGrid = gridObj.transform;
+            _lobbySnap = scrollObj.GetComponent<CardSnapScroll>();
+            _lobbySnap.OnIndexChanged += OnLobbyCardChanged;
 
-            var unlockAllBtn = CreateButton(_lobbyPanel.transform, "UnlockAllBtn", "EDUCATOR PREVIEW: UNLOCK ALL CASES", new Color(0.14f, 0.22f, 0.34f), _accentCyan, () =>
+            var dots = new GameObject("LobbyDots", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            dots.transform.SetParent(_lobbyPanel.transform, false);
+            var dotsLayout = dots.GetComponent<HorizontalLayoutGroup>();
+            dotsLayout.spacing = 10f; dotsLayout.childAlignment = TextAnchor.MiddleCenter;
+            dotsLayout.childControlWidth = dotsLayout.childControlHeight = false;
+            dotsLayout.childForceExpandWidth = dotsLayout.childForceExpandHeight = false;
+            _lobbyDots = dots.transform;
+
+            var footer = new GameObject("LobbyFooter", typeof(RectTransform));
+            footer.transform.SetParent(_lobbyPanel.transform, false);
+            _lobbyFooterRow = footer.GetComponent<RectTransform>();
+            var unlockAllBtn = CreateIconButton(footer.transform, "UnlockAllBtn", UIIcon.Lock, "TEACHER: UNLOCK ALL CASES", new Color(0.09f, 0.14f, 0.22f, 0.96f), new Color(0.68f, 0.79f, 0.90f), () =>
             {
                 GameStateManager.Instance?.UnlockAllCasesForPreview();
                 RefreshCaseSelectLobby();
-            }, 22);
-            SetRect(unlockAllBtn.GetComponent<RectTransform>(), new Vector2(0.30f, 0.035f), new Vector2(0.70f, 0.115f), Vector2.zero, Vector2.zero);
+            }, 18);
+            SetRect(unlockAllBtn.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-76f, 0f));
+            var soundBtn = CreateSoundButton(footer.transform, 20);
+            SetRect(soundBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), Vector2.one, new Vector2(-66f, 0f), Vector2.zero);
 
-            var soundBtn = CreateSoundButton(_lobbyPanel.transform, 20);
-            SetRect(soundBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0.035f), new Vector2(0.96f, 0.115f), Vector2.zero, Vector2.zero);
-
+            ApplyLobbyLayout(IsPortrait);
             RefreshCaseSelectLobby();
+        }
+
+        /// <summary>Portrait: everything in one column. Landscape: title and modes on the left, the case files on the right.</summary>
+        private void ApplyLobbyLayout(bool isPortrait)
+        {
+            if (_lobbyPanel == null) return;
+            float right = isPortrait ? 1f : 0.32f;
+            void Top(RectTransform rt, float top, float height) =>
+                SetRect(rt, new Vector2(0f, 1f), new Vector2(right, 1f), new Vector2(24f, -(top + height)), new Vector2(-24f, -top));
+            Top(_lobbyTitleRect, 18f, 74f);
+            Top(_lobbySubRect, 90f, 26f);
+            Top(_lobbyProgressRect, 130f, 60f);
+            Top(_lobbyModeRow, 204f, 66f);
+            Top(_lobbyModeDescRect, 274f, isPortrait ? 30f : 56f);
+            SetRect(_lobbyFooterRow, Vector2.zero, new Vector2(right, 0f), new Vector2(24f, 16f), new Vector2(-24f, 74f));
+
+            var scroll = _lobbyScroll.GetComponent<RectTransform>();
+            var dots = (RectTransform)_lobbyDots;
+            if (isPortrait)
+            {
+                SetRect(scroll, Vector2.zero, Vector2.one, new Vector2(0f, 122f), new Vector2(0f, -318f));
+                SetRect(dots, Vector2.zero, new Vector2(1f, 0f), new Vector2(0f, 88f), new Vector2(0f, 112f));
+            }
+            else
+            {
+                SetRect(scroll, new Vector2(right, 0f), Vector2.one, new Vector2(0f, 52f), new Vector2(0f, -18f));
+                SetRect(dots, new Vector2(right, 0f), new Vector2(1f, 0f), new Vector2(0f, 16f), new Vector2(0f, 40f));
+            }
+            int side = isPortrait ? 48 : 16;
+            _lobbyCaseLayout.padding = new RectOffset(side, side, 0, 0);
+            _lobbySnap.step = LobbyCardWidth + LobbyCardGap;
+        }
+
+        private void OnLobbyCardChanged(int index)
+        {
+            var gm = GameStateManager.Instance;
+            if (gm == null || index >= gm.campaignCases.Count) return;
+            SetCoverPhoto(_lobbyBackdrop, UITheme.CaseArt(gm.campaignCases[index].caseId));
+            for (int i = 0; i < _lobbyDots.childCount; i++)
+                _lobbyDots.GetChild(i).GetComponent<Image>().color = i == index ? _accentCyan : new Color(1f, 1f, 1f, 0.25f);
+        }
+
+        /// <summary>A photo that fills its parent and keeps its proportions. The parent must cut off what sticks out.</summary>
+        private static RawImage CreateCoverPhoto(Transform parent, Color tint)
+        {
+            var go = new GameObject("Photo", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            go.transform.SetParent(parent, false);
+            var photo = go.GetComponent<RawImage>();
+            photo.color = tint;
+            photo.raycastTarget = false;
+            go.GetComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            return photo;
+        }
+
+        private static void SetCoverPhoto(RawImage photo, Texture2D art)
+        {
+            photo.enabled = art != null;
+            photo.texture = art;
+            if (art != null) photo.GetComponent<AspectRatioFitter>().aspectRatio = (float)art.width / art.height;
         }
 
         /// <summary>Brings the first unsolved case into view.</summary>
         private void ScrollLobbyToCurrentCase()
         {
             var gm = GameStateManager.Instance;
-            if (_lobbyScroll == null || gm == null) return;
+            if (_lobbySnap == null || gm == null) return;
             int index = gm.campaignCases.FindIndex(c => c != null && gm.IsCaseUnlocked(c.caseId) && !gm.IsCaseCompleted(c.caseId));
             Canvas.ForceUpdateCanvases();
-            float cards = gm.campaignCases.Count * (LobbyCardWidth + 20f) + 12f;
-            float hidden = Mathf.Max(0f, cards - _lobbyScroll.viewport.rect.width);
-            _lobbyScroll.velocity = Vector2.zero;
-            _lobbyScroll.content.anchoredPosition = new Vector2(-Mathf.Min(hidden, Mathf.Max(0, index) * (LobbyCardWidth + 20f)), 0f);
+            _lobbySnap.JumpTo(Mathf.Max(0, index));
         }
 
         private void RefreshCaseSelectLobby()
@@ -4922,76 +4867,130 @@ namespace ForensicLab.UI
             if (_lobbyCaseGrid == null || gm == null) return;
 
             bool isPro = gm.IsProMode;
-            if (_guidedModeBtn != null)
-                _guidedModeBtn.GetComponent<Image>().color = !isPro ? new Color(0.08f, 0.45f, 0.38f) : new Color(0.12f, 0.16f, 0.22f);
-            if (_proModeBtn != null)
-                _proModeBtn.GetComponent<Image>().color = isPro ? new Color(0.55f, 0.16f, 0.22f) : new Color(0.12f, 0.16f, 0.22f);
-            if (_lobbyModeDescText != null)
-                _lobbyModeDescText.text = isPro
-                    ? "ACTIVE MODE: PRO CSI — Hints Disabled | Strict 25s Luminol Decay | -25 XP Penalty on Wrong Guesses"
-                    : "ACTIVE MODE: GUIDED STUDENT — Smart Hints & Formula Coach Enabled | Learning-Friendly";
+            SetTabActive(_guidedModeBtn, !isPro);
+            SetTabActive(_proModeBtn, isPro);
+            if (isPro) _proModeBtn.GetComponent<Image>().color = new Color(0.62f, 0.14f, 0.22f);
+            _lobbyModeDescText.text = isPro
+                ? "No hints. A wrong guess costs 25 XP."
+                : "Hints and the formula coach help you along.";
+
+            int solved = gm.campaignCases.Count(c => c != null && gm.IsCaseCompleted(c.caseId));
+            _lobbySolvedText.text = $"CASES SOLVED  {solved} / {gm.campaignCases.Count}";
+            _lobbySolvedFill.anchorMax = new Vector2(solved / (float)Mathf.Max(1, gm.campaignCases.Count), 1f);
 
             foreach (Transform c in _lobbyCaseGrid) Destroy(c.gameObject);
-
             foreach (var c in gm.campaignCases)
+                if (c != null) CreateLobbyCard(gm, c);
+
+            while (_lobbyDots.childCount < gm.campaignCases.Count)
             {
-                if (c == null) continue;
-                bool unlocked = gm.IsCaseUnlocked(c.caseId);
-                bool completed = gm.IsCaseCompleted(c.caseId);
-
-                var card = CreateGlassPanel(_lobbyCaseGrid, $"LobbyCard_{c.caseId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                card.GetComponent<Image>().color = unlocked ? new Color(0.06f, 0.10f, 0.17f, 0.95f) : new Color(0.05f, 0.06f, 0.09f, 0.92f);
-                var cardLayout = card.AddComponent<LayoutElement>();
-                cardLayout.minWidth = cardLayout.preferredWidth = LobbyCardWidth;
-                bool saved = unlocked && CaseSave.Exists(c.caseId);
-
-                string badge = saved ? "[IN PROGRESS]" : completed ? "[SOLVED]" : (c.isUnlockedByDefault ? "[FREE PILOT — UNLOCKED]" : (unlocked ? "[UNLOCKED]" : "[LOCKED]"));
-                Color badgeColor = completed ? _accentGreen : (unlocked ? _accentCyan : new Color(0.65f, 0.45f, 0.45f));
-
-                var badgeTxt = CreateText(card.transform, "Badge", $"{c.caseId}  {badge}", 20, FontStyle.Bold, badgeColor, TextAnchor.MiddleLeft);
-                badgeTxt.resizeTextForBestFit = true; badgeTxt.resizeTextMinSize = 15; badgeTxt.resizeTextMaxSize = 20;
-                SetRect(badgeTxt.rectTransform, new Vector2(0.06f, 0.84f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero);
-
-                var titleTxt = CreateText(card.transform, "Title", c.caseTitle, 28, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
-                titleTxt.resizeTextForBestFit = true; titleTxt.resizeTextMinSize = 22; titleTxt.resizeTextMaxSize = 28;
-                SetRect(titleTxt.rectTransform, new Vector2(0.06f, 0.70f), new Vector2(0.94f, 0.84f), Vector2.zero, Vector2.zero);
-
-                var tagTxt = CreateText(card.transform, "Tags", c.caseTagline, 20, FontStyle.Bold, _accentAmber, TextAnchor.UpperLeft);
-                tagTxt.resizeTextForBestFit = true; tagTxt.resizeTextMinSize = 15; tagTxt.resizeTextMaxSize = 20;
-                SetRect(tagTxt.rectTransform, new Vector2(0.06f, 0.56f), new Vector2(0.94f, 0.69f), Vector2.zero, Vector2.zero);
-
-                var briefTxt = CreateText(card.transform, "Brief", c.briefing, 20, FontStyle.Normal, new Color(0.86f, 0.92f, 0.98f), TextAnchor.UpperLeft);
-                briefTxt.resizeTextForBestFit = true; briefTxt.resizeTextMinSize = 16; briefTxt.resizeTextMaxSize = 20;
-                SetRect(briefTxt.rectTransform, new Vector2(0.06f, 0.21f), new Vector2(0.94f, 0.55f), Vector2.zero, Vector2.zero);
-
-                string btnLabel = saved ? "CONTINUE" : unlocked ? $"LAUNCH {c.caseId}" : "LOCKED (SOLVE PREVIOUS CASE)";
-                Color btnColor = unlocked ? new Color(0.10f, 0.44f, 0.36f) : new Color(0.20f, 0.20f, 0.24f);
-                string targetCaseId = c.caseId;
-                var launchBtn = CreateButton(card.transform, $"Launch_{c.caseId}", btnLabel, btnColor, Color.white, () =>
-                {
-                    if (gm.IsCaseUnlocked(targetCaseId) && !gm.ResumeCase(targetCaseId))
-                        gm.StartCase(targetCaseId, gm.difficultyMode);
-                }, 22);
-                launchBtn.interactable = unlocked;
-                SetRect(launchBtn.GetComponent<RectTransform>(), new Vector2(0.06f, 0.04f), new Vector2(saved ? 0.58f : 0.94f, 0.18f), Vector2.zero, Vector2.zero);
-
-                if (saved)
-                {
-                    bool armed = _restartArmedCaseId == targetCaseId;
-                    var restartBtn = CreateButton(card.transform, $"Restart_{c.caseId}", armed ? "TAP AGAIN: ERASE" : "START OVER",
-                        armed ? new Color(0.56f, 0.16f, 0.18f) : new Color(0.16f, 0.24f, 0.36f), Color.white, () =>
-                    {
-                        if (_restartArmedCaseId == targetCaseId)
-                        {
-                            gm.StartCase(targetCaseId, gm.difficultyMode);
-                            return;
-                        }
-                        _restartArmedCaseId = targetCaseId;
-                        RefreshCaseSelectLobby();
-                    }, 20);
-                    SetRect(restartBtn.GetComponent<RectTransform>(), new Vector2(0.61f, 0.04f), new Vector2(0.94f, 0.18f), Vector2.zero, Vector2.zero);
-                }
+                var dot = new GameObject("Dot", typeof(RectTransform), typeof(Image));
+                dot.transform.SetParent(_lobbyDots, false);
+                dot.GetComponent<Image>().sprite = ProceduralUITextures.GetPillBadgeSprite();
+                dot.GetComponent<RectTransform>().sizeDelta = new Vector2(14f, 14f);
             }
+            _lobbySnap.count = gm.campaignCases.Count;
+            OnLobbyCardChanged(_lobbySnap.Index);
+        }
+
+        private void CreateLobbyCard(GameStateManager gm, CaseDataSO c)
+        {
+            bool unlocked = gm.IsCaseUnlocked(c.caseId);
+            bool completed = gm.IsCaseCompleted(c.caseId);
+            var save = unlocked ? CaseSave.Load(c.caseId) : null;
+            var cardColor = new Color(0.045f, 0.075f, 0.125f, 1f);
+            bool portrait = IsPortrait;
+            float split = portrait ? 0.37f : 0.56f; // photo above, text below
+            float tagsHeight = portrait ? 28f : 40f;
+
+            var card = CreateGlassPanel(_lobbyCaseGrid, $"LobbyCard_{c.caseId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, amberBorder: save != null);
+            card.GetComponent<Image>().color = cardColor;
+            AddLayoutElement(card, minWidth: LobbyCardWidth, preferredWidth: LobbyCardWidth);
+
+            var frame = new GameObject("PhotoFrame", typeof(RectTransform), typeof(RectMask2D));
+            frame.transform.SetParent(card.transform, false);
+            SetRect(frame.GetComponent<RectTransform>(), new Vector2(0f, split), Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, -8f));
+            SetCoverPhoto(CreateCoverPhoto(frame.transform, unlocked ? Color.white : new Color(0.22f, 0.25f, 0.30f)), UITheme.CaseArt(c.caseId));
+            var fade = new GameObject("Fade", typeof(RectTransform), typeof(Image));
+            fade.transform.SetParent(frame.transform, false);
+            fade.GetComponent<Image>().sprite = UITheme.FadeUp;
+            fade.GetComponent<Image>().color = cardColor;
+            fade.GetComponent<Image>().raycastTarget = false;
+            SetRect(fade.GetComponent<RectTransform>(), Vector2.zero, new Vector2(1f, 0.7f), Vector2.zero, Vector2.zero);
+            if (!unlocked) CreateIcon(frame.transform, UIIcon.Lock, new Color(0.80f, 0.86f, 0.92f, 0.9f), new Vector2(0.5f, 0.62f), Vector2.zero, 84f);
+
+            // Status, stamped across the corner of the file
+            string status = save != null ? "IN PROGRESS" : completed ? "SOLVED" : unlocked ? "NEW CASE" : "LOCKED";
+            Color ink = save != null ? _accentAmber : completed ? _accentGreen : unlocked ? _accentCyan : new Color(0.70f, 0.74f, 0.80f);
+            var stamp = CreateGlassPanel(card.transform, "Stamp", Vector2.one, Vector2.one, new Vector2(-104f, -44f), new Vector2(164f, 42f), amberBorder: save != null);
+            stamp.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.09f, 0.92f);
+            stamp.transform.localRotation = Quaternion.Euler(0f, 0f, -5f);
+            var stampText = CreateText(stamp.transform, "StampText", status, 20, FontStyle.Bold, ink, TextAnchor.MiddleCenter);
+            SetRect(stampText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            var number = CreateText(card.transform, "Number", $"CASE FILE {c.caseNumber:00}", 22, FontStyle.Bold, _accentAmber, TextAnchor.LowerLeft);
+            SetRect(number.rectTransform, new Vector2(0f, split), new Vector2(1f, split), new Vector2(26f, 56f), new Vector2(-26f, 88f));
+            var title = CreateText(card.transform, "Title", c.caseTitle, 40, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            title.resizeTextForBestFit = true; title.resizeTextMinSize = 24; title.resizeTextMaxSize = 40;
+            title.verticalOverflow = VerticalWrapMode.Truncate; // lets the best fit shrink it
+            SetRect(title.rectTransform, new Vector2(0f, split), new Vector2(1f, split), new Vector2(26f, 2f), new Vector2(-26f, 56f));
+
+            var tags = CreateText(card.transform, "Tags", c.caseTagline.Replace("Free Pilot • ", ""), 18, FontStyle.Bold, _accentCyan, TextAnchor.UpperLeft);
+            tags.resizeTextForBestFit = true; tags.resizeTextMinSize = 14; tags.resizeTextMaxSize = 18;
+            tags.verticalOverflow = VerticalWrapMode.Truncate;
+            SetRect(tags.rectTransform, new Vector2(0f, split), new Vector2(1f, split), new Vector2(26f, -(4f + tagsHeight)), new Vector2(-26f, -4f));
+            var brief = CreateText(card.transform, "Brief", c.briefing, 22, FontStyle.Normal, new Color(0.82f, 0.88f, 0.95f), TextAnchor.UpperLeft);
+            brief.resizeTextForBestFit = true; brief.resizeTextMinSize = 14; brief.resizeTextMaxSize = 22;
+            brief.verticalOverflow = VerticalWrapMode.Truncate;
+            brief.lineSpacing = 1.12f;
+            SetRect(brief.rectTransform, Vector2.zero, new Vector2(1f, split), new Vector2(26f, save != null ? 166f : 124f), new Vector2(-26f, -(12f + tagsHeight)));
+
+            if (save != null)
+            {
+                int total = c.evidenceItems.Count;
+                var clues = CreateText(card.transform, "Clues", $"CLUES {save.collected.Count}/{total}     TESTS {save.analyzed.Count}/{total}     {save.xp} XP", 18, FontStyle.Bold, _accentAmber, TextAnchor.MiddleLeft);
+                SetRect(clues.rectTransform, Vector2.zero, new Vector2(1f, 0f), new Vector2(26f, 132f), new Vector2(-26f, 160f));
+                var fill = CreateBar(card.transform, _accentAmber, Vector2.zero, new Vector2(1f, 0f), new Vector2(26f, 122f), new Vector2(-26f, 128f));
+                fill.anchorMax = new Vector2((save.collected.Count + save.analyzed.Count) / (2f * Mathf.Max(1, total)), 1f);
+            }
+
+            string caseId = c.caseId;
+            var play = CreateIconButton(card.transform, $"Launch_{caseId}", unlocked ? UIIcon.Play : UIIcon.Lock,
+                save != null ? "CONTINUE" : completed ? "PLAY AGAIN" : unlocked ? "START CASE" : $"SOLVE CASE {c.caseNumber - 1:00} FIRST",
+                unlocked ? new Color(0.06f, 0.62f, 0.42f) : new Color(0.13f, 0.17f, 0.23f), unlocked ? Color.white : new Color(0.62f, 0.68f, 0.76f), () =>
+            {
+                if (gm.IsCaseUnlocked(caseId) && !gm.ResumeCase(caseId))
+                    gm.StartCase(caseId, gm.difficultyMode);
+            }, unlocked ? 28 : 20);
+            play.interactable = unlocked;
+            SetRect(play.GetComponent<RectTransform>(), Vector2.zero, new Vector2(1f, 0f), new Vector2(20f, 20f), new Vector2(save != null ? -178f : -20f, 104f));
+            if (unlocked && !completed)
+            {
+                var glow = new GameObject("Glow", typeof(RectTransform), typeof(Image), typeof(UIPulse));
+                glow.transform.SetParent(play.transform, false);
+                var glowImage = glow.GetComponent<Image>();
+                glowImage.sprite = ProceduralUITextures.GetRaisedButtonSprite();
+                glowImage.type = Image.Type.Sliced;
+                glowImage.raycastTarget = false;
+                glow.GetComponent<UIPulse>().low = 0f;
+                glow.GetComponent<UIPulse>().high = 0.16f;
+                SetRect(glow.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            }
+
+            if (save == null) return;
+            bool armed = _restartArmedCaseId == caseId;
+            var restart = CreateButton(card.transform, $"Restart_{caseId}", armed ? "TAP AGAIN\nTO ERASE" : "START\nOVER",
+                armed ? new Color(0.62f, 0.14f, 0.18f) : new Color(0.12f, 0.18f, 0.28f), Color.white, () =>
+            {
+                if (_restartArmedCaseId == caseId)
+                {
+                    gm.StartCase(caseId, gm.difficultyMode);
+                    return;
+                }
+                _restartArmedCaseId = caseId;
+                RefreshCaseSelectLobby();
+            }, 18);
+            SetRect(restart.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-168f, 20f), new Vector2(-20f, 104f));
         }
 
         private void SetStatusBanner(string msg) { if (_statusBannerText != null) _statusBannerText.text = msg; }
@@ -5024,7 +5023,7 @@ namespace ForensicLab.UI
                 bgGo.transform.SetParent(modal.transform.parent, false);
                 bgGo.transform.SetSiblingIndex(modal.transform.GetSiblingIndex());
                 var rt = bgGo.GetComponent<RectTransform>();
-                rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+                SetRect(rt, Vector2.zero, Vector2.one, new Vector2(-300f, -300f), new Vector2(300f, 300f)); // also behind the status bar
                 var img = bgGo.GetComponent<Image>();
                 img.color = new Color(0.01f, 0.02f, 0.05f, 0f);
                 img.raycastTarget = true;
@@ -5055,19 +5054,18 @@ namespace ForensicLab.UI
             var go = new GameObject(name, typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
             var txt = go.GetComponent<Text>();
-            txt.font = _uiFont; txt.text = content; txt.fontSize = size; txt.fontStyle = style; txt.color = color; txt.alignment = align;
+            bool bold = style == FontStyle.Bold || style == FontStyle.BoldAndItalic;
+            txt.font = !bold ? UITheme.Regular : size >= 26 ? UITheme.Bold : UITheme.Medium; // real weights, not a smeared copy
+            txt.fontStyle = style == FontStyle.Italic ? FontStyle.Italic : FontStyle.Normal;
+            txt.text = content; txt.fontSize = size; txt.color = color; txt.alignment = align;
             txt.horizontalOverflow = HorizontalWrapMode.Wrap; txt.verticalOverflow = VerticalWrapMode.Overflow;
 
             float lum = 0.299f * color.r + 0.587f * color.g + 0.114f * color.b;
             if (lum > 0.30f)
             {
                 var shadow = go.AddComponent<Shadow>();
-                shadow.effectColor = new Color(0f, 0f, 0f, 0.88f);
-                shadow.effectDistance = new Vector2(2f, -2f);
-
-                var outline = go.AddComponent<Outline>();
-                outline.effectColor = new Color(0f, 0f, 0f, 0.72f);
-                outline.effectDistance = new Vector2(1.2f, -1.2f);
+                shadow.effectColor = new Color(0f, 0f, 0f, 0.5f);
+                shadow.effectDistance = new Vector2(1f, -1f);
             }
             return txt;
         }
@@ -5092,10 +5090,106 @@ namespace ForensicLab.UI
 
             var txt = CreateText(go.transform, "Label", label, fontSize, FontStyle.Bold, textColor, TextAnchor.MiddleCenter);
             txt.resizeTextForBestFit = true;
-            txt.resizeTextMinSize = 15;
+            txt.resizeTextMinSize = 13;
             txt.resizeTextMaxSize = fontSize;
-            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10, 6), new Vector2(-10, -6));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(8, 5), new Vector2(-8, -4));
             return btn;
+        }
+
+        private Image CreateIcon(Transform parent, UIIcon icon, Color color, Vector2 anchor, Vector2 position, float size)
+        {
+            var go = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.sprite = UITheme.Icon(icon);
+            img.color = color;
+            img.raycastTarget = false;
+            img.preserveAspect = true;
+            var rt = img.rectTransform;
+            rt.anchorMin = rt.anchorMax = anchor;
+            rt.anchoredPosition = position;
+            rt.sizeDelta = new Vector2(size, size);
+            return img;
+        }
+
+        /// <summary>A button with an icon above or left of its label. With an empty label the icon is centred.</summary>
+        private Button CreateIconButton(Transform parent, string name, UIIcon icon, string label, Color bgColor, Color color, UnityEngine.Events.UnityAction onClick, int fontSize, bool iconOnTop = false, bool isTabButton = false)
+        {
+            var btn = CreateButton(parent, name, label, bgColor, color, onClick, fontSize, isTabButton);
+            var text = btn.GetComponentInChildren<Text>().rectTransform;
+            if (string.IsNullOrEmpty(label))
+            {
+                CreateIcon(btn.transform, icon, color, new Vector2(0.5f, 0.5f), new Vector2(0f, 1f), 30f);
+            }
+            else if (iconOnTop)
+            {
+                CreateIcon(btn.transform, icon, color, new Vector2(0.5f, 0.64f), Vector2.zero, 34f);
+                SetRect(text, new Vector2(0f, 0f), new Vector2(1f, 0.40f), new Vector2(2f, 5f), new Vector2(-2f, 0f));
+            }
+            else
+            {
+                CreateIcon(btn.transform, icon, color, new Vector2(0f, 0.5f), new Vector2(26f, 1f), 26f);
+                text.offsetMin = new Vector2(42f, 5f);
+            }
+            return btn;
+        }
+
+        /// <summary>The selected tab or tool is lit and underlined, the others are dim.</summary>
+        private void SetTabActive(Button btn, bool active)
+        {
+            if (btn == null) return;
+            btn.GetComponent<Image>().color = active ? new Color(0.04f, 0.46f, 0.62f, 1f) : new Color(0.09f, 0.14f, 0.22f, 0.96f);
+            Color ink = active ? Color.white : new Color(0.68f, 0.79f, 0.90f, 1f);
+            btn.GetComponentInChildren<Text>().color = ink;
+            var icon = btn.transform.Find("Icon");
+            if (icon != null) icon.GetComponent<Image>().color = ink;
+            var bar = btn.transform.Find("ActiveBar");
+            if (bar == null)
+            {
+                var go = new GameObject("ActiveBar", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(btn.transform, false);
+                go.GetComponent<Image>().color = _accentCyan;
+                go.GetComponent<Image>().raycastTarget = false;
+                SetRect(go.GetComponent<RectTransform>(), new Vector2(0.22f, 0f), new Vector2(0.78f, 0f), new Vector2(0f, 3f), new Vector2(0f, 6f));
+                bar = go.transform;
+            }
+            bar.gameObject.SetActive(active);
+        }
+
+        /// <summary>A row that always shows all of its buttons, each with the same width. Add them with ShareWidth.</summary>
+        private RectTransform CreateEvenStrip(Transform parent, string name, float spacing, int pad)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            go.transform.SetParent(parent, false);
+            var hlg = go.GetComponent<HorizontalLayoutGroup>();
+            hlg.spacing = spacing;
+            hlg.padding = new RectOffset(pad, pad, pad, pad);
+            hlg.childControlWidth = hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = hlg.childForceExpandHeight = true;
+            var rt = go.GetComponent<RectTransform>();
+            SetRect(rt, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            return rt;
+        }
+
+        private static void ShareWidth(Button btn) => AddLayoutElement(btn.gameObject, minWidth: 0f, preferredWidth: 0f, flexibleWidth: 1f);
+
+        /// <summary>A thin progress bar. Set anchorMax.x of the result to the progress, 0 to 1.</summary>
+        private RectTransform CreateBar(Transform parent, Color color, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            RectTransform Part(Transform p, string name, Color c)
+            {
+                var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(p, false);
+                var img = go.GetComponent<Image>();
+                img.color = c;
+                img.raycastTarget = false;
+                return go.GetComponent<RectTransform>();
+            }
+            var track = Part(parent, "Bar", new Color(1f, 1f, 1f, 0.14f));
+            SetRect(track, anchorMin, anchorMax, offsetMin, offsetMax);
+            var fill = Part(track, "Fill", color);
+            SetRect(fill, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero);
+            return fill;
         }
 
         private Slider CreateSlider(Transform parent, string name, float min, float max, float val, UnityEngine.Events.UnityAction<float> onChanged)
@@ -5108,14 +5202,17 @@ namespace ForensicLab.UI
             bgImg.sprite = ProceduralUITextures.GetPillBadgeSprite();
             bgImg.type = Image.Type.Sliced;
             bgImg.color = new Color(0.15f, 0.22f, 0.30f, 1f);
-            SetRect(bg.GetComponent<RectTransform>(), new Vector2(0, 0.32f), new Vector2(1, 0.68f), Vector2.zero, Vector2.zero);
+            SetRect(bg.GetComponent<RectTransform>(), new Vector2(0, 0.41f), new Vector2(1, 0.59f), Vector2.zero, Vector2.zero);
             var handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
-            handle.transform.SetParent(go.transform, false);
+            var slideArea = new GameObject("HandleArea", typeof(RectTransform));
+            slideArea.transform.SetParent(go.transform, false);
+            SetRect(slideArea.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(16f, 0f), new Vector2(-16f, 0f));
+            handle.transform.SetParent(slideArea.transform, false);
             var hImg = handle.GetComponent<Image>();
             hImg.sprite = ProceduralUITextures.GetRaisedButtonSprite();
             hImg.type = Image.Type.Sliced;
             hImg.color = _accentCyan;
-            var hrt = handle.GetComponent<RectTransform>(); hrt.sizeDelta = new Vector2(44, 44);
+            var hrt = handle.GetComponent<RectTransform>(); hrt.sizeDelta = new Vector2(32f, -14f); // the slider stretches it to its own height
             var slider = go.GetComponent<Slider>(); slider.minValue = min; slider.maxValue = max; slider.value = val;
             slider.targetGraphic = hImg; slider.handleRect = hrt; slider.onValueChanged.AddListener(onChanged);
             return slider;

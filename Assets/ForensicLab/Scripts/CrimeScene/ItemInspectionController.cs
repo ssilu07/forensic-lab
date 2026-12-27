@@ -45,6 +45,8 @@ namespace ForensicLab.CrimeScene
 
             if (inspectAnchor != null)
             {
+                // The card covers the lower half of a portrait screen, and the right half of a landscape one
+                inspectAnchor.localPosition = Screen.height > Screen.width ? new Vector3(0f, 0.27f, 1.25f) : new Vector3(-0.28f, -0.02f, 1.15f);
                 _clonedPreview = Instantiate(source.gameObject, inspectAnchor);
                 // Strip runtime colliders/interactables from the preview clone
                 foreach (var col in _clonedPreview.GetComponentsInChildren<Collider>()) Destroy(col);

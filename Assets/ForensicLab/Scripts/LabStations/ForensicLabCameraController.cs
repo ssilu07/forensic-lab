@@ -37,7 +37,7 @@ namespace ForensicLab.LabStations
         public float minPortraitFov = 64f;
         public float maxPortraitFov = 78f;
         public float portraitDistanceMultiplier = 1.24f;
-        public float portraitViewportVerticalShift = 0.16f;
+        public float portraitViewportVerticalShift = 0.11f;
         public float landscapeRightPanelOffsetX = 0.12f;
         public float framingAdaptSpeed = 8f;
 

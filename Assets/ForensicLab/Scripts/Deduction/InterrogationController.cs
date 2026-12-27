@@ -61,7 +61,7 @@ namespace ForensicLab.Deduction
         public float minPortraitFov = 56f;
         public float maxPortraitFov = 64f;
         public float portraitPullbackZ = 0.04f;
-        public float portraitViewportVerticalShift = 0.20f;
+        public float portraitViewportVerticalShift = 0.17f;
         public float framingAdaptSpeed = 8f;
 
         public string activeSuspectId = "suspect_elena";

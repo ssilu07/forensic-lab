@@ -107,6 +107,7 @@ namespace ForensicLab.Deduction
                 mat.color = new Color(0.72f, 0.94f, 1.0f, 0.85f);
                 renderer.sharedMaterial = mat;
             }
+            CrimeScene.CrimeSceneToolController.MakeParticlesSoft(_sweatParticles);
 
             _sweatParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }

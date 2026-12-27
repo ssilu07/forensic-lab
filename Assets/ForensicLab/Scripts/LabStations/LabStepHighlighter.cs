@@ -75,9 +75,10 @@ namespace ForensicLab.LabStations
 
             _ringRadius = customRadius > 0.01f ? customRadius : EstimateRadius(target);
             _ringRenderer.gameObject.SetActive(true);
-            _chevronTransform.gameObject.SetActive(true);
 
             _currentLabel = target.GetComponentInChildren<LabWorldLabel3D>(true);
+            // A labelled object already gets a "▼" badge; the pointer would only cover the label text
+            _chevronTransform.gameObject.SetActive(_currentLabel == null);
             if (_currentLabel != null)
             {
                 _currentLabel.SetHighlighted(true, stepActionHint);
@@ -127,7 +128,7 @@ namespace ForensicLab.LabStations
             if (!_ringRenderer.gameObject.activeSelf)
             {
                 _ringRenderer.gameObject.SetActive(true);
-                _chevronTransform.gameObject.SetActive(true);
+                _chevronTransform.gameObject.SetActive(_currentLabel == null);
             }
 
             _pulse += Time.deltaTime * 4.5f;

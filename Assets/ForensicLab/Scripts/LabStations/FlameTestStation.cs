@@ -68,6 +68,8 @@ namespace ForensicLab.LabStations
             if (hclDropperTransform != null) _hclRestRot = hclDropperTransform.localRotation;
 
             BuildMultiLayeredFlame();
+            foreach (var ps in new[] { bunsenFlameParticles, acidFizzParticles, hclDropParticles, _flameSparks })
+                CrimeScene.CrimeSceneToolController.MakeParticlesSoft(ps);
             BuildPowderMound();
             AttachWorldLabels();
 
@@ -352,7 +354,7 @@ namespace ForensicLab.LabStations
 
                     if (!burnerOn)
                     {
-                        if (!_isLoopInFlame) OnStationFeedback?.Invoke("Click the Bunsen Burner to ignite the flame first!");
+                        if (!_isLoopInFlame) OnStationFeedback?.Invoke("Tap the Bunsen Burner to ignite the flame first!");
                         _isLoopInFlame = true;
                         return;
                     }
@@ -641,15 +643,15 @@ namespace ForensicLab.LabStations
         {
             int step = 0;
             Transform target = bunsenBurnerTransform;
-            string hint = "CLICK TO IGNITE";
-            string happening = "Click the Bunsen Burner to light a hot blue flame, then coat the Wire Loop in the mystery powder.";
+            string hint = "TAP TO IGNITE";
+            string happening = "Tap the Bunsen Burner to light a hot blue flame, then coat the Wire Loop in the mystery powder.";
 
             if (!burnerOn)
             {
                 step = 0;
                 target = bunsenBurnerTransform;
-                hint = "CLICK TO IGNITE";
-                happening = "Start by clicking the Bunsen Burner to ignite the blue oxidizing flame.";
+                hint = "TAP TO IGNITE";
+                happening = "Start by tapping the Bunsen Burner to ignite the blue oxidizing flame.";
             }
             else if (!loopHasSample)
             {
@@ -670,7 +672,7 @@ namespace ForensicLab.LabStations
                 step = 1;
                 target = hclDropperTransform;
                 hint = "DRAG OVER POWDER";
-                happening = "Heat excites the metal electrons—when they relax, they emit a vivid colored flash! Next, drag the HCl Acid Bottle over the powder (and click the Litmus Strip).";
+                happening = "Heat excites the metal electrons—when they relax, they emit a vivid colored flash! Next, drag the HCl Acid Bottle over the powder (and tap the Litmus Strip).";
             }
             else if (!ionSubmitted)
             {

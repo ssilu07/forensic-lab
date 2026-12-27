@@ -12,8 +12,8 @@ namespace ForensicLab.UI
     [RequireComponent(typeof(Canvas))]
     public class MobileSafeAreaFitter : MonoBehaviour
     {
-        public static readonly Vector2 PortraitReferenceResolution = new Vector2(1080f, 1920f);
-        public static readonly Vector2 LandscapeReferenceResolution = new Vector2(1920f, 1080f);
+        public static readonly Vector2 PortraitReferenceResolution = new Vector2(720f, 1280f);
+        public static readonly Vector2 LandscapeReferenceResolution = new Vector2(1600f, 900f);
         public const float PortraitMatchWidthOrHeight = 0f;
         public const float LandscapeMatchWidthOrHeight = 0.5f;
 

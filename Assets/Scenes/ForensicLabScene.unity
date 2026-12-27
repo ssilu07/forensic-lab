@@ -209040,7 +209040,7 @@ MonoBehaviour:
   minPortraitFov: 64
   maxPortraitFov: 78
   portraitDistanceMultiplier: 1.24
-  portraitViewportVerticalShift: 0.16
+  portraitViewportVerticalShift: 0.11
   landscapeRightPanelOffsetX: 0.12
   framingAdaptSpeed: 8
 --- !u!114 &1785646964
@@ -216042,7 +216042,7 @@ MonoBehaviour:
   minPortraitFov: 56
   maxPortraitFov: 64
   portraitPullbackZ: 0.04
-  portraitViewportVerticalShift: 0.2
+  portraitViewportVerticalShift: 0.17
   framingAdaptSpeed: 8
   activeSuspectId: suspect_elena
 --- !u!4 &1851931882
